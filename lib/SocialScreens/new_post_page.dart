@@ -1,0 +1,548 @@
+import 'dart:ui';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:login/Utils/motion.dart';
+
+class NewPostPage extends StatefulWidget {
+  const NewPostPage({super.key});
+
+  @override
+  State<NewPostPage> createState() => _NewPostPageState();
+}
+
+class _NewPostPageState extends State<NewPostPage> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _captionController = TextEditingController();
+  final FocusNode _captionFocusNode = FocusNode();
+  final ImagePicker _picker = ImagePicker();
+  List<XFile> _mediaList = [];
+
+  Map<String, dynamic>? _selectedVenue;
+  final List<Map<String, dynamic>> _venues = [
+    {
+      "venueName": "Juliet",
+      "location": "1 MG Mall, MG Road",
+      "images": ["assets/newVenueImages/juliet.jpg"],
+    },
+    {
+      "venueName": "Pangeo",
+      "location": "Forum Rex Walk, Brigade Road",
+      "images": ["assets/newVenueImages/pangeo.jpg"],
+    },
+    {
+      "venueName": "Bastian Garden City",
+      "location": "St Mark's Road, Ashok Nagar",
+      "images": ["assets/newVenueImages/Bastian-Garden-City.jpg"],
+    },
+    {
+      "venueName": "Cavore by Sourberry",
+      "location": "Field Marshal Cariappa Road",
+      "images": ["assets/newVenueImages/Cavore.jpg"],
+    },
+    {
+      "venueName": "Sunburn Union",
+      "location": "Mantri Avenue, Koramangala",
+      "images": ["assets/newVenueImages/Sunburn-Union.jpg"],
+    }
+  ];
+
+  Widget _buildVenueCard(Map<String, dynamic> venue) {
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(10),
+            image: DecorationImage(
+              image: AssetImage(venue['images'][0]),
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                venue['venueName'],
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                venue['location'],
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickMedia({required bool isVideo}) async {
+    if (_mediaList.length >= 6) {
+      Get.snackbar('Limit Reached', 'You can only select up to 6 media items.',
+          colorText: Colors.white, snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    
+    try {
+      if (isVideo) {
+        final XFile? video = await _picker.pickVideo(source: ImageSource.gallery);
+        if (video != null) {
+          setState(() {
+            _mediaList.add(video);
+          });
+        }
+      } else {
+        final List<XFile> images = await _picker.pickMultiImage();
+        if (images.isNotEmpty) {
+          setState(() {
+            int availableSlots = 6 - _mediaList.length;
+            _mediaList.addAll(images.take(availableSlots));
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error picking media: $e');
+    }
+  }
+
+  void _removeMedia(int index) {
+    setState(() {
+      _mediaList.removeAt(index);
+    });
+  }
+
+  @override
+  void dispose() {
+    _captionController.dispose();
+    _captionFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        image: DecorationImage(image: AssetImage("assets/bg2.jpeg"), fit: BoxFit.cover)
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          leading: Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: TapScale(
+              onTap: () {
+                Get.back();
+              },
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(.25),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white24,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.arrow_back,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+          ),
+          centerTitle: true,
+          title: Text("New Post",style: TextStyle(color: Colors.white,fontSize: 16,fontWeight: FontWeight.bold),),
+        ),
+        body: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _pickMedia(isVideo: false),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.05), // Translucent effect
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.2), // Subtle border
+                              width: 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadiusGeometry.circular(10),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    SvgPicture.asset("assets/post/picture.svg",fit: BoxFit.cover,height: Get.width/15,width: Get.width/15,),
+                                    SizedBox(height: Get.width/50,),
+                                    Text("PHOTOS",style: TextStyle(color: Color(0xffB3B3B3),fontSize: 10),)
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: Get.width/30,),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _pickMedia(isVideo: true),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.05), // Translucent effect
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.2), // Subtle border
+                              width: 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadiusGeometry.circular(10),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    SvgPicture.asset("assets/post/video.svg",fit: BoxFit.cover,height: Get.width/15,width: Get.width/15,),
+                                    SizedBox(height: Get.width/50,),
+                                    Text("VIDEO",style: TextStyle(color: Color(0xffB3B3B3),fontSize: 10),)
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: Get.width/30,),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          _captionFocusNode.requestFocus();
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.05), // Translucent effect
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.2), // Subtle border
+                              width: 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadiusGeometry.circular(10),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    SvgPicture.asset("assets/post/text.svg",fit: BoxFit.cover,height: Get.width/15,width: Get.width/15,),
+                                    SizedBox(height: Get.width/50,),
+                                    Text("TEXT",style: TextStyle(color: Color(0xffB3B3B3),fontSize: 10),)
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ).entrance(index: 0),
+                SizedBox(height: Get.width/20,),
+                Text("Up to 6 photos/videos",style: TextStyle(color: Color(0xffB3B3B3),fontSize: 12),).entrance(index: 1),
+                SizedBox(height: Get.width/20,),
+                if (_mediaList.isNotEmpty) ...[
+                  Wrap(
+                    spacing: Get.width/30,
+                    runSpacing: Get.width/30,
+                    children: [
+                      for (int i = 0; i < _mediaList.length; i++)
+                        Container(
+                          width: (Get.width - 16 - (Get.width/30)*2) / 3, // 3 columns
+                          height: (Get.width - 16 - (Get.width/30)*2) / 3,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (!_mediaList[i].path.toLowerCase().endsWith('.mp4') && 
+                                  !_mediaList[i].path.toLowerCase().endsWith('.mov'))
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.file(
+                                    File(_mediaList[i].path),
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else
+                                Center(
+                                  child: Icon(Icons.videocam, color: Colors.white, size: 40),
+                                ),
+                              Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Align(
+                                  alignment: Alignment.topRight,
+                                  child: GestureDetector(
+                                    onTap: () => _removeMedia(i),
+                                    child: Container(
+                                      width: Get.width/15,
+                                      height: Get.width/15,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.05), // Translucent effect
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withOpacity(0.2), // Subtle border
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadiusGeometry.circular(20),
+                                        child: BackdropFilter(
+                                          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                                          child: Center(
+                                            child: const Icon(
+                                              Icons.close,
+                                              color: Colors.white,
+                                              size: 18,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_mediaList.length < 6)
+                        GestureDetector(
+                          onTap: () => _pickMedia(isVideo: false),
+                          child: Container(
+                            width: (Get.width - 16 - (Get.width/30)*2) / 3,
+                            height: (Get.width - 16 - (Get.width/30)*2) / 3,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.05),
+                              borderRadius: BorderRadiusGeometry.circular(10),
+                              border: Border.all(
+                                color: Colors.white.withOpacity(0.2),
+                                width: 1,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadiusGeometry.circular(10),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                                child: Center(
+                                  child: SvgPicture.asset("assets/post/picture.svg",fit: BoxFit.cover,height: Get.width/15,width: Get.width/15,),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ).entrance(index: 2),
+                  SizedBox(height: Get.width/20,),
+                ],
+                Text("${_mediaList.length}/6 selected",style: TextStyle(color: Color(0xffB3B3B3),fontSize: 12),),
+                SizedBox(height: Get.width/30,),
+                DropdownButtonFormField<Map<String, dynamic>>(
+                  value: _selectedVenue,
+                  hint: const Text('Choose Venue', style: TextStyle(color: Colors.white54, fontSize: 14)),
+                  dropdownColor: const Color(0xff222222),
+                  icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white54),
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: 70,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: Colors.white.withOpacity(0.05),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                        color: Colors.white.withOpacity(0.2),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                        color: Colors.white.withOpacity(0.2),
+                      ),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: Colors.red,
+                      ),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: Colors.red,
+                      ),
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value == null) {
+                      return 'Please select a venue';
+                    }
+                    return null;
+                  },
+                  items: _venues.map((Map<String, dynamic> venue) {
+                    return DropdownMenuItem<Map<String, dynamic>>(
+                      value: venue,
+                      child: _buildVenueCard(venue),
+                    );
+                  }).toList(),
+                  selectedItemBuilder: (BuildContext context) {
+                    return _venues.map<Widget>((Map<String, dynamic> venue) {
+                      return _buildVenueCard(venue);
+                    }).toList();
+                  },
+                  onChanged: (Map<String, dynamic>? newValue) {
+                    setState(() {
+                      _selectedVenue = newValue;
+                    });
+                  },
+                ),
+                SizedBox(height: Get.width/30,),
+                TextFormField(
+                  controller: _captionController,
+                  focusNode: _captionFocusNode,
+                  maxLines: 3,
+                  maxLength: 120,
+                  keyboardType: TextInputType.text,
+                  style: const TextStyle(color: Colors.white,fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: 'Say something about your night...',
+                    hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+                    filled: true,
+                    fillColor: Colors.white.withOpacity(0.05),
+                    contentPadding:  EdgeInsets.only(
+                      right: 10,
+                      left: 10,
+                      top: 5,
+                      bottom: 5
+                    ),
+                    counterStyle: TextStyle(color: Color(0xffB3B3B3),fontSize: 10),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide:  BorderSide(
+                        color: Colors.red,
+                      ),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide:  BorderSide(
+                        color: Colors.red,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                        color: Colors.white.withOpacity(0.2),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide:  BorderSide(
+                        color: Colors.white.withOpacity(0.2),
+                      ),
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return "Please enter a caption";
+                    }
+                    return null;
+                  },
+                ),
+                SizedBox(height: Get.width/20,),
+                TapScale(
+                  onTap: () {
+                    if (_formKey.currentState!.validate()) {
+                      // Submit action here
+                      Get.back();
+                    }
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    height: Get.width/9,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Color(0xffF9F9F9),
+                          Color(0xff7A7B7F),
+                        ],
+                      ), // Light, slightly opaque background
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'PUBLISH POST',
+                      style: TextStyle(
+                        color: Colors.black87,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ).entrance(index: 3),
+              ],
+            ),
+          ),
+        ),
+      ),)
+    );
+  }
+}

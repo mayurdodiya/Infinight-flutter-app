@@ -1,0 +1,744 @@
+import 'dart:io';
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:get/get.dart';
+import 'package:login/SocialScreens/user_profile_data.dart';
+import 'package:login/Utils/motion.dart';
+import 'package:intl_phone_field/intl_phone_field.dart';
+import 'package:intl_phone_field/country_picker_dialog.dart';
+
+class EditProfilePage extends StatefulWidget {
+  final UserProfileModel profile;
+
+  const EditProfilePage({super.key, required this.profile});
+
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<EditProfilePage> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  File? _pickedImage;
+  late TextEditingController _fullNameController;
+  late TextEditingController _emailController;
+  late TextEditingController _dobController;
+  late TextEditingController _numberController;
+  late TextEditingController _occupationController;
+  late TextEditingController _companyNameController;
+  late TextEditingController _jobRoleController;
+  late TextEditingController _jobDesignationController;
+  late TextEditingController _annualIncomeController;
+
+  final List<String> _availableInterests = ["Techno", "House", "Bollywood", "Cocktails"];
+  final Set<String> _selectedInterests = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _fullNameController = TextEditingController(text: widget.profile.fullName);
+    _emailController = TextEditingController(text: "");
+    _dobController = TextEditingController(text: "01-01-1990");
+    _numberController = TextEditingController(text: "9876543210");
+    _occupationController = TextEditingController(text: "");
+    _companyNameController = TextEditingController(text: "");
+    _jobRoleController = TextEditingController(text: "");
+    _jobDesignationController = TextEditingController(text: "");
+    _annualIncomeController = TextEditingController(text: "");
+  }
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _emailController.dispose();
+    _dobController.dispose();
+    _numberController.dispose();
+    _occupationController.dispose();
+    _companyNameController.dispose();
+    _jobRoleController.dispose();
+    _jobDesignationController.dispose();
+    _annualIncomeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    if (pickedFile != null) {
+      setState(() {
+        _pickedImage = File(pickedFile.path);
+      });
+    }
+  }
+
+  void _saveProfile() {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    // In a real app, update state here. For mock, just return to profile.
+    Get.back();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        image: DecorationImage(
+          image: AssetImage('assets/bg2.jpeg'),
+          fit: BoxFit.cover,
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+        elevation: 0,
+        leadingWidth: 58,
+        leading: GestureDetector(
+          onTap: () => Get.back(),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(.25),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white24,
+                ),
+              ),
+              child: const Icon(
+                Icons.close,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+          ),
+        ),
+        title: const Text(
+          "Edit profile",
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        // actions: [
+        //   GestureDetector(
+        //     onTap: _saveProfile,
+        //     child: Padding(
+        //       padding: const EdgeInsets.only(right: 16),
+        //       child: Container(
+        //         width: 42,
+        //         height: 42,
+        //         decoration: BoxDecoration(
+        //           color: Colors.white.withOpacity(.25),
+        //           shape: BoxShape.circle,
+        //           border: Border.all(
+        //             color: Colors.white24,
+        //           ),
+        //         ),
+        //         child: const Icon(
+        //           Icons.check,
+        //           color: Colors.white,
+        //           size: 22,
+        //         ),
+        //       ),
+        //     ),
+        //   )
+        // ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          children: [
+            Center(
+              child: Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  CircleAvatar(
+                    radius: 40,
+                    backgroundImage: _pickedImage != null
+                        ? FileImage(_pickedImage!) as ImageProvider
+                        : AssetImage(widget.profile.userAvatar),
+                  ),
+                  GestureDetector(
+                    onTap: _pickImage,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0095F6),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.black, width: 2),
+                      ),
+                      padding: const EdgeInsets.all(6),
+                      child: const Icon(
+                        Icons.camera_alt,
+                        color: Colors.white,
+                        size: 14,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ).heroEntrance(delay: Motion.staggerStep),
+            const SizedBox(height: 24),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(24.0),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.05),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.2),
+                      width: 1,
+                    ),
+                  ),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      children: [
+                        _buildTextField(
+                          "Full Name",
+                          _fullNameController,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return "Please enter your Full Name";
+                            }
+                            if (value.trim().length < 3) {
+                              return "Full Name must be at least 3 characters";
+                            }
+                            if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) {
+                              return "Only letters and spaces are allowed";
+                            }
+                            return null;
+                          },
+                        ),
+                        _buildTextField(
+                          "Email Address",
+                          _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return "Please enter your Email Address";
+                            }
+                            final regex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+                            if (!regex.hasMatch(value.trim())) {
+                              return "Enter a valid email address";
+                            }
+                            return null;
+                          },
+                        ),
+                        _buildDOBField(),
+                        _buildPhoneField(),
+                        _buildTextField(
+                          "Occupation",
+                          _occupationController,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) return "Please enter Occupation";
+                            if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
+                            return null;
+                          },
+                        ),
+                        _buildTextField(
+                          "Company Name",
+                          _companyNameController,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) return "Please enter Company Name";
+                            if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
+                            return null;
+                          },
+                        ),
+                        _buildTextField(
+                          "Job Role",
+                          _jobRoleController,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) return "Please enter Job Role";
+                            if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
+                            return null;
+                          },
+                        ),
+                        _buildTextField(
+                          "Job Designation",
+                          _jobDesignationController,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) return "Please enter Job Designation";
+                            if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
+                            return null;
+                          },
+                        ),
+                        _buildTextField(
+                          "Annual Income",
+                          _annualIncomeController,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(8),
+                          ],
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return "Please enter your Annual Income";
+                            }
+                            final regex = RegExp(r'^[0-9]+$');
+                            if (!regex.hasMatch(value.trim())) {
+                              return "Enter a valid income amount";
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 2),
+                        _buildInterestsSection(),
+                        const SizedBox(height: 30),
+                        GestureDetector(
+                          onTap: _saveProfile,
+                          child: Container(
+                            width: double.infinity,
+                            height: 50,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  Color(0xffF9F9F9),
+                                  Color(0xff7A7B7F),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(30),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Text(
+                              "Save Changes",
+                              style: TextStyle(
+                                color: Colors.black87,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ).heroEntrance(delay: Motion.staggerStep * 2),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
+    ));
+  }
+
+  Widget _buildTextField(
+    String label,
+    TextEditingController controller, {
+    int maxLines = 1,
+    String? Function(String?)? validator,
+    TextInputType keyboardType = TextInputType.text,
+    List<TextInputFormatter>? inputFormatters,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 5),
+          TextFormField(
+            controller: controller,
+            maxLines: maxLines,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Enter your $label',
+              hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+              filled: true,
+              fillColor: Colors.white.withOpacity(0.05),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: BorderSide(
+                  color: Colors.white.withOpacity(0.3),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.white,
+                ),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+            ),
+            validator: validator ?? (value) {
+              if (value == null || value.trim().isEmpty) {
+                return "Please enter your $label";
+              }
+              return null;
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDOBField() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              "Date of Birth",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          TextFormField(
+            controller: _dobController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              EditProfileDateInputFormatter(),
+            ],
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'DD-MM-YYYY',
+              hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+              filled: true,
+              fillColor: Colors.white.withOpacity(0.05),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.calendar_today, color: Colors.white54),
+                onPressed: () async {
+                  DateTime? pickedDate = await showDatePicker(
+                    context: context,
+                    initialDate: DateTime.now().subtract(const Duration(days: 1)),
+                    firstDate: DateTime(1900),
+                    lastDate: DateTime.now().subtract(const Duration(days: 1)),
+                    builder: (context, child) {
+                      return Theme(
+                        data: ThemeData.dark().copyWith(
+                          colorScheme: const ColorScheme.dark(
+                            primary: Colors.white,
+                            onPrimary: Colors.black,
+                            surface: Color(0xFF1E1E1E),
+                            onSurface: Colors.white,
+                          ),
+                          dialogBackgroundColor: const Color(0xFF1E1E1E),
+                        ),
+                        child: child!,
+                      );
+                    },
+                  );
+                  if (pickedDate != null) {
+                    String formattedDate = "${pickedDate.day.toString().padLeft(2, '0')}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.year}";
+                    _dobController.text = formattedDate;
+                  }
+                },
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: BorderSide(
+                  color: Colors.white.withOpacity(0.3),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.white,
+                ),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+            ),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return "Please enter your date of birth";
+              }
+              final regex = RegExp(
+                r'^(0[1-9]|[12][0-9]|3[01])-(0[1-9]|1[0-2])-\d{4}$',
+              );
+              if (!regex.hasMatch(value.trim())) {
+                return "Enter valid date (DD-MM-YYYY)";
+              }
+              
+              try {
+                final parts = value.split('-');
+                final day = int.parse(parts[0]);
+                final month = int.parse(parts[1]);
+                final year = int.parse(parts[2]);
+                final enteredDate = DateTime(year, month, day);
+                final today = DateTime.now();
+                
+                if (!enteredDate.isBefore(DateTime(today.year, today.month, today.day))) {
+                  return "Date of birth must be in the past";
+                }
+              } catch (e) {
+                return "Enter valid date (DD-MM-YYYY)";
+              }
+
+              return null;
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPhoneField() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              "Your number",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          IntlPhoneField(
+            controller: _numberController,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            dropdownTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+            dropdownIcon: const Icon(Icons.arrow_drop_down, color: Colors.white),
+            decoration: InputDecoration(
+              hintText: 'Enter your number',
+              hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+              filled: true,
+              counterText: "",
+              fillColor: Colors.white.withOpacity(0.05),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: BorderSide(
+                  color: Colors.white.withOpacity(0.3),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.white,
+                ),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: Colors.red,
+                ),
+              ),
+            ),
+            initialCountryCode: 'IN',
+            pickerDialogStyle: PickerDialogStyle(
+              backgroundColor: const Color(0xFF1E1E1E),
+              countryCodeStyle: const TextStyle(color: Colors.white),
+              countryNameStyle: const TextStyle(color: Colors.white),
+              searchFieldCursorColor: Colors.white,
+              searchFieldInputDecoration: InputDecoration(
+                hintText: 'Search country',
+                hintStyle: const TextStyle(color: Colors.white54),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.05),
+                suffixIcon: const Icon(Icons.search, color: Colors.white),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: Colors.white.withOpacity(0.3)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInterestsSection() {
+    return FormField<Set<String>>(
+      initialValue: _selectedInterests,
+      validator: (value) {
+        if (_selectedInterests.isEmpty) {
+          return "Please select at least one interest";
+        }
+        return null;
+      },
+      builder: (FormFieldState<Set<String>> state) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                "Interests",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: _availableInterests.map((interest) {
+                  final isSelected = _selectedInterests.contains(interest);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          if (isSelected) {
+                            _selectedInterests.remove(interest);
+                          } else {
+                            _selectedInterests.add(interest);
+                          }
+                          state.didChange(_selectedInterests);
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isSelected ? null : Colors.white.withOpacity(0.05),
+                          gradient: isSelected
+                              ? const LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    Color(0xffF9F9F9),
+                                    Color(0xff7A7B7F),
+                                  ],
+                                )
+                              : null,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isSelected ? Colors.transparent : Colors.white.withOpacity(0.3),
+                          ),
+                        ),
+                        child: Text(
+                          interest,
+                          style: TextStyle(
+                            color: isSelected ? Colors.black87 : Colors.white,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            if (state.hasError)
+              Padding(
+                padding: const EdgeInsets.only(left: 10, top: 8),
+                child: Text(
+                  state.errorText!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              )
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildActionItem(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20.0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: InkWell(
+          onTap: () {},
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: Color(0xFF0095F6),
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class EditProfileDateInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    String digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length > 8) {
+      digits = digits.substring(0, 8);
+    }
+    String formatted = '';
+    for (int i = 0; i < digits.length; i++) {
+      if (i == 2 || i == 4) {
+        formatted += '-';
+      }
+      formatted += digits[i];
+    }
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
