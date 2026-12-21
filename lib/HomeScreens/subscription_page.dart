@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 
+import '../Services/api.dart';
+import '../Services/api_client.dart';
 import '../Utils/app_theme.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
@@ -22,13 +24,137 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   late final PageController _planController =
       PageController(viewportFraction: 0.74, initialPage: 1);
 
+  // Seeded with the bundled data, then replaced by the backend plans/benefits.
+  List<Map<String, dynamic>> _plans = List<Map<String, dynamic>>.from(ClubData.plans);
+  List<Map<String, String>> _benefits = List<Map<String, String>>.from(ClubData.benefits);
+  bool _purchasing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
   @override
   void dispose() {
     _planController.dispose();
     super.dispose();
   }
 
-  Map<String, dynamic> get _activePlan => ClubData.plans[_selectedPlan.value];
+  Future<void> _loadData() async {
+    try {
+      final plans = await Api.plans();
+      if (!mounted) return;
+      if (plans.isNotEmpty) {
+        final mapped = plans.map((p) {
+          final amount = p['amount'];
+          return <String, dynamic>{
+            'id': (p['id'] ?? p['_id'] ?? '').toString(),
+            'name': (p['name'] ?? '').toString(),
+            'amount': amount,
+            'price': (p['price'] ?? (amount != null ? '₹$amount' : '')).toString(),
+            'period': (p['period'] ?? '/ month').toString(),
+            'blurb': (p['blurb'] ?? '').toString(),
+            'tone': (p['tone'] ?? 'silver').toString(),
+            'popular': p['popular'] == true,
+            'perks': (p['perks'] is List) ? (p['perks'] as List).map((e) => e.toString()).toList() : <String>[],
+          };
+        }).toList();
+        setState(() {
+          _plans = mapped;
+          if (_selectedPlan.value >= _plans.length) _selectedPlan.value = _plans.length - 1;
+        });
+        if (_planController.hasClients) {
+          final target = _selectedPlan.value;
+          _planController.jumpToPage(target);
+        }
+      }
+    } catch (_) {
+      // keep bundled fallback plans
+    }
+    try {
+      final cfg = await Api.appConfig();
+      if (!mounted) return;
+      final b = cfg['benefits'];
+      if (b is List && b.isNotEmpty) {
+        setState(() {
+          _benefits = b.whereType<Map>().map((e) => <String, String>{
+                'title': (e['title'] ?? '').toString(),
+                'body': (e['body'] ?? '').toString(),
+                'icon': (e['icon'] ?? '').toString(),
+              }).toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> get _activePlan {
+    final i = _selectedPlan.value.clamp(0, _plans.length - 1);
+    return _plans[i];
+  }
+
+  Future<void> _purchase(String planName) async {
+    Map<String, dynamic>? plan;
+    for (final p in _plans) {
+      if (p['name'] == planName) plan = p;
+    }
+    final id = plan == null ? '' : (plan['id'] ?? '').toString();
+    if (plan == null || id.isEmpty) {
+      Get.snackbar(
+        'Club Pass',
+        'Starting $planName checkout…',
+        backgroundColor: Colors.black.withOpacity(0.85),
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(16),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    if (_purchasing) return;
+    _purchasing = true;
+    Get.snackbar(
+      'Club Pass',
+      'Starting $planName checkout…',
+      backgroundColor: Colors.black.withOpacity(0.85),
+      colorText: Colors.white,
+      margin: const EdgeInsets.all(16),
+      snackPosition: SnackPosition.BOTTOM,
+    );
+    try {
+      await Api.purchasePlan(id);
+      try {
+        await Api.profile();
+      } catch (_) {}
+      Get.snackbar(
+        'Club Pass',
+        'Welcome to $planName! Your membership is active.',
+        backgroundColor: Colors.black.withOpacity(0.85),
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(16),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } on ApiException catch (e) {
+      Get.snackbar(
+        'Club Pass',
+        e.message,
+        backgroundColor: Colors.black.withOpacity(0.85),
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(16),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } catch (_) {
+      Get.snackbar(
+        'Club Pass',
+        'Payment could not be completed. Please try again.',
+        backgroundColor: Colors.black.withOpacity(0.85),
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(16),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      _purchasing = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -181,7 +307,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             // plan's page offset (2 × 0.74vw) exceeds maxScrollExtent
             // (1.22vw), so Diamond could never be scrolled to centre.
             onPageChanged: (i) => _selectedPlan.value = i,
-            itemCount: ClubData.plans.length,
+            itemCount: _plans.length,
             itemBuilder: (context, i) {
               return AnimatedBuilder(
                 animation: _planController,
@@ -207,14 +333,14 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 8, vertical: 8),
-                  child: _planCard(ClubData.plans[i], i),
+                  child: _planCard(_plans[i], i),
                 ),
               );
             },
           ),
         ),
         const SizedBox(height: 8),
-        Obx(() => _pageDots(ClubData.plans.length, _selectedPlan.value)),
+        Obx(() => _pageDots(_plans.length, _selectedPlan.value)),
         const SizedBox(height: 20),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -422,16 +548,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   Widget _subscribeCta(String planName) {
     return TapScale(
       scaleTo: 0.97,
-      onTap: () {
-        Get.snackbar(
-          'Club Pass',
-          'Starting $planName checkout…',
-          backgroundColor: Colors.black.withOpacity(0.85),
-          colorText: Colors.white,
-          margin: const EdgeInsets.all(16),
-          snackPosition: SnackPosition.BOTTOM,
-        );
-      },
+      onTap: () => _purchase(planName),
       child: GoldSheen(
         radius: 32,
         child: Container(
@@ -500,7 +617,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
       child: GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        itemCount: ClubData.benefits.length,
+        itemCount: _benefits.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           crossAxisSpacing: 12,
@@ -508,7 +625,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           childAspectRatio: 1.05,
         ),
         itemBuilder: (context, i) {
-          final b = ClubData.benefits[i];
+          final b = _benefits[i];
           return GlassPanel(
             radius: 20,
             padding: const EdgeInsets.all(16),
@@ -701,7 +818,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Widget _diamond() {
-    final diamond = ClubData.plans.last;
+    final diamond = _plans.last;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
       child: Column(
@@ -721,7 +838,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           GlowHalo(
             color: AppTheme.goldCore,
             spread: 34,
-            child: _planCard(diamond, ClubData.plans.length - 1),
+            child: _planCard(diamond, _plans.length - 1),
           ),
           const SizedBox(height: 22),
           _subscribeCta('Diamond'),

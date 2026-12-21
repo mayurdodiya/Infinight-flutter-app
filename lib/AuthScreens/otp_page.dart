@@ -6,9 +6,13 @@ import 'package:get/get.dart';
 
 import '../HomeScreens/bottom_screen.dart';
 import '../Utils/motion.dart';
+import '../Services/api.dart';
+import '../Services/api_client.dart';
 
 class OtpPage extends StatefulWidget {
-  const OtpPage({super.key});
+  final String countryCode;
+  final String phone;
+  const OtpPage({super.key, this.countryCode = '+91', this.phone = ''});
 
   @override
   State<OtpPage> createState() => _OtpPageState();
@@ -17,6 +21,25 @@ class OtpPage extends StatefulWidget {
 class _OtpPageState extends State<OtpPage> {
 
   GlobalKey<FormState> otp = GlobalKey();
+  bool _loading = false;
+
+  Future<void> _verify() async {
+    if (_loading) return;
+    if (!otp.currentState!.validate()) return;
+    final code = _otpControllers.map((c) => c.text).join();
+    setState(() => _loading = true);
+    try {
+      await Api.verifyOtp(widget.countryCode, widget.phone, code);
+      if (!mounted) return;
+      Get.offAll(BottomScreen(), transition: Transition.fadeIn);
+    } on ApiException catch (e) {
+      Get.snackbar('Verification', e.message, snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } catch (e) {
+      Get.snackbar('Verification', 'Something went wrong. Please try again.', snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
   final ShakeController _shakeController = ShakeController();
   final List<TextEditingController> _otpControllers = List.generate(4, (_) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(4, (_) => FocusNode());
@@ -196,12 +219,7 @@ class _OtpPageState extends State<OtpPage> {
 
                               // Send OTP Button
                               TapScale(
-                                onTap: () {
-                                  if(otp.currentState!.validate())
-                                    {
-                                      Get.offAll(BottomScreen(),transition: Transition.fadeIn);
-                                    }
-                                },
+                                onTap: _verify,
                                 child: Container(
                                   width: double.infinity,
                                   height: Get.width/9,
@@ -217,14 +235,20 @@ class _OtpPageState extends State<OtpPage> {
                                     borderRadius: BorderRadius.circular(30),
                                   ),
                                   alignment: Alignment.center,
-                                  child: const Text(
-                                    'Verify',
-                                    style: TextStyle(
-                                      color: Colors.black87,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                  child: _loading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                                        )
+                                      : const Text(
+                                          'Verify',
+                                          style: TextStyle(
+                                            color: Colors.black87,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:login/VenueScreens/venue_video_viewer.dart';
 
@@ -220,16 +221,9 @@ class _GalleryPageState extends State<GalleryPage> {
                             fit: StackFit.expand,
                             children: [
                               // Image / Thumbnail
-                              Image.asset(
-                                imagePath,
+                              AppImage(
+                                imagePath as String?,
                                 fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => Container(
-                                  color: Colors.white10,
-                                  child: const Icon(
-                                    Icons.broken_image_rounded,
-                                    color: Colors.white30,
-                                  ),
-                                ),
                               ),
 
                               // Gradient Vignette

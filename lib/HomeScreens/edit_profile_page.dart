@@ -5,6 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:get/get.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/api_client.dart';
+import 'package:login/Services/session.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:intl_phone_field/country_picker_dialog.dart';
@@ -31,21 +35,83 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late TextEditingController _jobDesignationController;
   late TextEditingController _annualIncomeController;
 
-  final List<String> _availableInterests = ["Techno", "House", "Bollywood", "Cocktails"];
+  List<String> _availableInterests = ["Techno", "House", "Bollywood", "Cocktails"];
   final Set<String> _selectedInterests = {};
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _fullNameController = TextEditingController(text: widget.profile.fullName);
     _emailController = TextEditingController(text: "");
-    _dobController = TextEditingController(text: "01-01-1990");
-    _numberController = TextEditingController(text: "9876543210");
+    _dobController = TextEditingController(text: "");
+    _numberController = TextEditingController(text: "");
     _occupationController = TextEditingController(text: "");
     _companyNameController = TextEditingController(text: "");
     _jobRoleController = TextEditingController(text: "");
     _jobDesignationController = TextEditingController(text: "");
     _annualIncomeController = TextEditingController(text: "");
+    if (Session.user != null) _fillFrom(Session.user!);
+    _loadRemote();
+  }
+
+  /// yyyy-MM-dd (or ISO) from the API -> dd-MM-yyyy for the field.
+  String _dobToField(dynamic raw) {
+    final s = (raw ?? '').toString();
+    if (s.isEmpty) return '';
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
+    if (m != null) return '${m.group(3)}-${m.group(2)}-${m.group(1)}';
+    return s;
+  }
+
+  String _dobToApi(String field) {
+    final m = RegExp(r'^(\d{1,2})-(\d{1,2})-(\d{4})$').firstMatch(field.trim());
+    if (m == null) return field.trim();
+    return '${m.group(3)}-${m.group(2)!.padLeft(2, '0')}-${m.group(1)!.padLeft(2, '0')}';
+  }
+
+  void _fillFrom(Map<String, dynamic> u) {
+    String g(String k) => (u[k] ?? '').toString();
+    final name = g('name').isNotEmpty ? g('name') : g('fullName');
+    if (name.isNotEmpty) _fullNameController.text = name;
+    _emailController.text = g('email');
+    _dobController.text = _dobToField(u['dob']);
+    _numberController.text = g('phone');
+    _occupationController.text = g('occupation');
+    _companyNameController.text = g('companyName');
+    _jobRoleController.text = g('jobRole');
+    _jobDesignationController.text = g('designation');
+    _annualIncomeController.text = g('annualIncome');
+    final interests = u['interests'];
+    if (interests is List) {
+      _selectedInterests
+        ..clear()
+        ..addAll(interests.map((e) => e.toString()));
+      for (final i in _selectedInterests) {
+        if (!_availableInterests.contains(i)) _availableInterests = [..._availableInterests, i];
+      }
+    }
+  }
+
+  Future<void> _loadRemote() async {
+    try {
+      final data = await Api.profile();
+      if (!mounted) return;
+      setState(() => _fillFrom(data));
+    } catch (_) {}
+    try {
+      final cfg = await Api.appConfig();
+      final list = cfg['interests'];
+      if (list is List && list.isNotEmpty && mounted) {
+        setState(() {
+          final base = list.map((e) => e.toString()).toList();
+          for (final i in _selectedInterests) {
+            if (!base.contains(i)) base.add(i);
+          }
+          _availableInterests = base;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -72,12 +138,40 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) {
       return;
     }
-    // In a real app, update state here. For mock, just return to profile.
-    Get.back();
+    setState(() => _saving = true);
+    try {
+      final body = <String, dynamic>{
+        'name': _fullNameController.text.trim(),
+        'email': _emailController.text.trim(),
+        'dob': _dobToApi(_dobController.text),
+        'occupation': _occupationController.text.trim(),
+        'companyName': _companyNameController.text.trim(),
+        'jobRole': _jobRoleController.text.trim(),
+        'designation': _jobDesignationController.text.trim(),
+        'annualIncome': _annualIncomeController.text.trim(),
+        'interests': _selectedInterests.toList(),
+      };
+      if (_pickedImage != null) {
+        body['avatar'] = await Api.uploadMedia(_pickedImage!.path);
+      }
+      await Api.updateProfile(body);
+      Get.back();
+      Get.snackbar('Profile', 'Profile updated successfully',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } on ApiException catch (e) {
+      Get.snackbar('Profile', e.message,
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } catch (_) {
+      Get.snackbar('Profile', 'Could not save changes. Please try again.',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -162,7 +256,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     radius: 40,
                     backgroundImage: _pickedImage != null
                         ? FileImage(_pickedImage!) as ImageProvider
-                        : AssetImage(widget.profile.userAvatar),
+                        : appImageProvider(widget.profile.userAvatar),
                   ),
                   GestureDetector(
                     onTap: _pickImage,
@@ -315,14 +409,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
                               borderRadius: BorderRadius.circular(30),
                             ),
                             alignment: Alignment.center,
-                            child: const Text(
-                              "Save Changes",
-                              style: TextStyle(
-                                color: Colors.black87,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                            child: _saving
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                                  )
+                                : const Text(
+                                    "Save Changes",
+                                    style: TextStyle(
+                                      color: Colors.black87,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],
@@ -546,6 +646,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           IntlPhoneField(
             controller: _numberController,
+            readOnly: true,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             dropdownTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
             dropdownIcon: const Icon(Icons.arrow_drop_down, color: Colors.white),

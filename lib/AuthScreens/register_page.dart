@@ -11,6 +11,8 @@ import 'package:login/HomeScreens/bottom_screen.dart';
 
 import '../HomeScreens/profile_page.dart';
 import '../Utils/motion.dart';
+import '../Services/api.dart';
+import '../Services/api_client.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -24,10 +26,49 @@ class _RegisterPageState extends State<RegisterPage> {
   final ShakeController _shakeController = ShakeController();
   final TextEditingController _dobController = TextEditingController();
 
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  String _countryCode = '+91';
+  String _number = '';
+  bool _loading = false;
+
   GlobalKey<FormState> key = GlobalKey();
+
+  /// Converts the picker text (dd-MM-yyyy) to yyyy-MM-dd; falls back to the raw text.
+  String _dobForApi() {
+    final raw = _dobController.text.trim();
+    final m = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$').firstMatch(raw);
+    if (m == null) return raw;
+    return '${m.group(3)}-${m.group(2)!.padLeft(2, '0')}-${m.group(1)!.padLeft(2, '0')}';
+  }
+
+  Future<void> _submit() async {
+    if (_loading) return;
+    if (!key.currentState!.validate()) return;
+    setState(() => _loading = true);
+    try {
+      await Api.register(
+        countryCode: _countryCode,
+        phone: _number,
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        dob: _dobForApi(),
+      );
+      if (!mounted) return;
+      Get.to(OtpPage(countryCode: _countryCode, phone: _number), transition: Transition.fadeIn);
+    } on ApiException catch (e) {
+      Get.snackbar('Register', e.message, snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } catch (e) {
+      Get.snackbar('Register', 'Something went wrong. Please try again.', snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
     _dobController.dispose();
     super.dispose();
   }
@@ -122,6 +163,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                   ),
                                   const SizedBox(height: 5),
                                   TextFormField(
+                                    controller: _nameController,
                                     keyboardType: TextInputType.text,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z ]'),),
@@ -303,6 +345,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                   ),
                                   const SizedBox(height: 5),
                                   TextFormField(
+                                    controller: _emailController,
                                     keyboardType: TextInputType.emailAddress,
                                     style: const TextStyle(color: Colors.white,fontSize: 14),
                                     decoration: InputDecoration(
@@ -498,9 +541,10 @@ class _RegisterPageState extends State<RegisterPage> {
                                       ),
                                     ),
                                     onChanged: (phone) {
-                                      // Callback when the phone number changes
-                                      // Prints the complete phone number
-                                      print(phone.completeNumber);
+                                      _number = phone.number;
+                                    },
+                                    onCountryChanged: (country) {
+                                      _countryCode = '+${country.dialCode}';
                                     },
                                   ),
                                   // SizedBox(height: Get.width/30),
@@ -558,12 +602,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
                                   // Send OTP Button
                                   TapScale(
-                                    onTap: () {
-                                      if(key.currentState!.validate())
-                                        {
-                                          Get.to(OtpPage(),transition: Transition.fadeIn);
-                                        }
-                                    },
+                                    onTap: _submit,
                                     child: Container(
                                       width: double.infinity,
                                       height: Get.width/9,
@@ -579,14 +618,20 @@ class _RegisterPageState extends State<RegisterPage> {
                                         borderRadius: BorderRadius.circular(30),
                                       ),
                                       alignment: Alignment.center,
-                                      child: const Text(
-                                        'Continue',
-                                        style: TextStyle(
-                                          color: Colors.black87,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
+                                      child: _loading
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                                            )
+                                          : const Text(
+                                              'Continue',
+                                              style: TextStyle(
+                                                color: Colors.black87,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
                                     ),
                                   ),
                                 ],

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:login/HomeScreens/bottom_screen.dart';
+import 'package:login/Services/api_client.dart';
+import 'package:login/Services/session.dart';
+import 'package:login/SplashScreens/get_started_screen.dart';
 import 'package:login/SplashScreens/splash_screen.dart';
 
 // Global RouteObserver to monitor route pushes and pops for video lifecycle
@@ -24,6 +27,14 @@ Future<void> main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+
+  // Restore the saved login (token + profile) before the first frame.
+  await Session.load();
+
+  // The backend rejected our token (expired / account blocked): back to the start screen.
+  ApiClient.onUnauthorized = () {
+    Get.offAll(() => const GetStartedScreen(), transition: Transition.fadeIn);
+  };
 
   runApp(
     GetMaterialApp(
@@ -51,3 +62,8 @@ Future<void> main() async {
     ),
   );
 }
+
+/// Where the intro flow lands after the splash videos: straight to the app when
+/// a saved session exists, otherwise the Get Started (login / register) screen.
+Widget postIntroDestination() =>
+    Session.isLoggedIn ? BottomScreen() : const GetStartedScreen();

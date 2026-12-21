@@ -22,6 +22,10 @@ import 'package:login/HomeScreens/my_plan_page.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:login/HomeScreens/wishlist_page.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/api_client.dart';
+import 'package:login/Services/session.dart';
+import 'package:login/Utils/app_image.dart';
 
 class ProfilePage extends StatefulWidget {
   final UserProfileModel? userProfile;
@@ -46,12 +50,55 @@ class _ProfilePageState extends State<ProfilePage>
 
   bool isFollowing = false;
   late int currentFollowersCount;
+  bool _loadingProfile = false;
+  bool _followBusy = false;
 
   @override
   void initState() {
     super.initState();
-    profile = widget.userProfile ?? mockUserProfiles["advaith.srivatsa"]!;
+    if (widget.userProfile != null) {
+      profile = widget.userProfile!;
+    } else if (widget.isCurrentUser) {
+      // Start from the cached session user (if any), then refresh from the API.
+      UserProfileModel? cached;
+      final u = Session.user;
+      if (u != null) {
+        try {
+          cached = userProfileFromJson(u);
+        } catch (_) {
+          cached = null;
+        }
+      }
+      profile = cached ?? userProfileFromJson(<String, dynamic>{});
+      _loadingProfile = cached == null;
+    } else {
+      profile = mockUserProfiles["advaith.srivatsa"]!;
+    }
     currentFollowersCount = profile.rawFollowersCount;
+    isFollowing = profile.isFollowing;
+    if (widget.userProfile == null && widget.isCurrentUser) {
+      _loadOwnProfile();
+    }
+  }
+
+  Future<void> _loadOwnProfile() async {
+    try {
+      final data = await Api.profile();
+      if (!mounted) return;
+      final fresh = userProfileFromJson(data);
+      setState(() {
+        profile = fresh;
+        currentFollowersCount = fresh.rawFollowersCount;
+        _loadingProfile = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingProfile = false);
+      if (e is ApiException) {
+        Get.snackbar('Profile', e.message,
+            snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+      }
+    }
   }
 
   @override
@@ -59,7 +106,11 @@ class _ProfilePageState extends State<ProfilePage>
     super.dispose();
   }
 
-  void _toggleFollow() {
+  Future<void> _toggleFollow() async {
+    if (_followBusy) return;
+    final wasFollowing = isFollowing;
+    final prevCount = currentFollowersCount;
+    // Optimistic update
     setState(() {
       isFollowing = !isFollowing;
       if (isFollowing) {
@@ -68,6 +119,28 @@ class _ProfilePageState extends State<ProfilePage>
         currentFollowersCount--;
       }
     });
+    if (profile.userId.isEmpty) return; // local-only profile (no backend id)
+    _followBusy = true;
+    try {
+      final res = await Api.toggleFollow(profile.userId);
+      if (!mounted) return;
+      final f = res['following'];
+      final c = res['followersCount'];
+      setState(() {
+        if (f is bool) isFollowing = f;
+        if (c is num) currentFollowersCount = c.toInt();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isFollowing = wasFollowing;
+        currentFollowersCount = prevCount;
+      });
+      Get.snackbar('Follow', e is ApiException ? e.message : 'Could not update. Please try again.',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } finally {
+      _followBusy = false;
+    }
   }
 
   void _openUserPostsFeed(BuildContext context, int initialIndex) {
@@ -183,8 +256,9 @@ class _ProfilePageState extends State<ProfilePage>
                         const SizedBox(width: 12),
                         Expanded(
                           child: TapScale(
-                            onTap: () {
+                            onTap: () async {
                               Navigator.of(context).pop();
+                              await Api.logout();
                               Get.offAll(
                                 () => const GetStartedScreen(),
                                 transition: Transition.cupertinoDialog,
@@ -226,6 +300,19 @@ class _ProfilePageState extends State<ProfilePage>
   @override
   Widget build(BuildContext context) {
     final bool isOwn = widget.isCurrentUser;
+
+    if (_loadingProfile) {
+      return Container(
+        decoration: const BoxDecoration(
+          image: DecorationImage(
+            image: AssetImage('assets/bg2.jpeg'),
+            fit: BoxFit.cover,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: const CircularProgressIndicator(color: Colors.white),
+      );
+    }
 
     return Container(
       decoration: const BoxDecoration(
@@ -494,7 +581,7 @@ class _ProfilePageState extends State<ProfilePage>
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           image: DecorationImage(
-                            image: AssetImage(profile.userAvatar),
+                            image: appImageProvider(profile.userAvatar),
                             fit: BoxFit.cover,
                           ),
                         ),
@@ -810,7 +897,7 @@ class _ProfilePageState extends State<ProfilePage>
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: Image.asset(
+                      child: AppImage(
                         n["image"]!,
                         width: 40,
                         height: 40,
@@ -927,7 +1014,10 @@ class _ProfilePageState extends State<ProfilePage>
             Expanded(
               flex: 3,
               child: TapScale(
-                onTap: () => Get.to(() => EditProfilePage(profile: profile)),
+                onTap: () async {
+                  await Get.to(() => EditProfilePage(profile: profile));
+                  if (mounted && widget.userProfile == null) _loadOwnProfile();
+                },
                 child: Container(
                   height: 42,
                   decoration: BoxDecoration(
@@ -1184,7 +1274,7 @@ class _ProfilePageState extends State<ProfilePage>
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(30),
-                          child: Image.asset(h.coverImage, fit: BoxFit.cover),
+                          child: AppImage(h.coverImage, fit: BoxFit.cover),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -1334,7 +1424,7 @@ class _ProfilePageState extends State<ProfilePage>
                   ),
                 )
               else
-                Image.asset(post.thumbnail, fit: BoxFit.cover),
+                AppImage(post.thumbnail, fit: BoxFit.cover),
               if (post.isCarousel)
                 const Positioned(
                   top: 6,
@@ -1393,7 +1483,7 @@ class _ProfilePageState extends State<ProfilePage>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.asset(reel.thumbnailUrl, fit: BoxFit.cover),
+              AppImage(reel.thumbnailUrl, fit: BoxFit.cover),
               Positioned(
                 bottom: 6,
                 left: 6,
@@ -1424,7 +1514,8 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _buildSavedEventsList() {
-    if (profile.savedEvents.isEmpty) {
+    final saved = <Map<String, String>>[...profile.savedEvents, ...profile.savedVenues];
+    if (saved.isEmpty) {
       return const Center(
         child: Text(
           "No Saved Items Yet",
@@ -1439,9 +1530,9 @@ class _ProfilePageState extends State<ProfilePage>
     return ListView.builder(
       key: const PageStorageKey<String>('saved'),
       padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 8),
-      itemCount: profile.savedEvents.length,
+      itemCount: saved.length,
       itemBuilder: (context, index) {
-        final item = profile.savedEvents[index];
+        final item = saved[index];
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
@@ -1452,7 +1543,7 @@ class _ProfilePageState extends State<ProfilePage>
             contentPadding: const EdgeInsets.all(12),
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
+              child: AppImage(
                 item["image"]!,
                 width: 60,
                 height: 60,
@@ -1770,6 +1861,17 @@ class _PostDetailDialogState extends State<PostDetailDialog> {
         isLiked = true;
       }
     });
+    if (widget.post.id.isNotEmpty) {
+      Api.toggleLike(widget.post.id).then((res) {
+        if (!mounted) return;
+        final c = res['likesCount'];
+        final l = res['liked'];
+        setState(() {
+          if (c is num) likesCount = c.toInt();
+          if (l is bool) isLiked = l;
+        });
+      }).catchError((_) {});
+    }
   }
 
   String _formatLikes(int count) {
@@ -1819,7 +1921,7 @@ class _PostDetailDialogState extends State<PostDetailDialog> {
                 children: [
                   CircleAvatar(
                     radius: 18,
-                    backgroundImage: AssetImage(
+                    backgroundImage: appImageProvider(
                       widget.authorProfile.userAvatar,
                     ),
                   ),
@@ -1889,7 +1991,7 @@ class _PostDetailDialogState extends State<PostDetailDialog> {
                           ),
                         );
                       } else {
-                        return Image.asset(
+                        return AppImage(
                           media["url"],
                           fit: BoxFit.cover,
                           width: double.infinity,
@@ -2175,7 +2277,7 @@ class _ReelViewerDialogState extends State<ReelViewerDialog> {
                                   children: [
                                     CircleAvatar(
                                       radius: 16,
-                                      backgroundImage: AssetImage(
+                                      backgroundImage: appImageProvider(
                                         widget.authorProfile.userAvatar,
                                       ),
                                     ),

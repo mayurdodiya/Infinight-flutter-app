@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:video_player/video_player.dart';
 
-import 'get_started_screen.dart';
+import '../main.dart' show postIntroDestination;
 
 class IntroVideoPage extends StatefulWidget {
   const IntroVideoPage({super.key});
@@ -47,7 +47,7 @@ class _IntroVideoPageState extends State<IntroVideoPage> {
     if (_navigated || !mounted) return;
     _navigated = true;
     Get.offAll(
-      () => const GetStartedScreen(),
+      () => postIntroDestination(),
       transition: Transition.fadeIn,
       duration: const Duration(milliseconds: 500),
     );

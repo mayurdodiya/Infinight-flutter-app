@@ -6,6 +6,7 @@ import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
 import 'package:login/Utils/motion.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/HomeScreens/profile_page.dart';
@@ -174,7 +175,7 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
             // 1. Story Media Background
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 300),
-              child: Image.asset(
+              child: AppImage(
                 currentImage,
                 key: ValueKey<String>(currentImage),
                 fit: BoxFit.cover,
@@ -287,7 +288,8 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
                                   ),
                                   child: CircleAvatar(
                                     radius: 17,
-                                    backgroundImage: AssetImage(widget.authorProfile.userAvatar),
+                                    backgroundColor: Colors.white12,
+                                    backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
                                   ),
                                 ),
                                 const SizedBox(width: 8),

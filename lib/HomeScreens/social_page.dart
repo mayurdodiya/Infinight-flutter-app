@@ -5,7 +5,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/new_post_page.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
@@ -280,39 +284,42 @@ final List<Map<String, dynamic>> dummyPosts = [
     },
   ];
 
+/// Same k / M style the post cards have always used.
+String formatSocialCount(int count) {
+  if (count >= 1000000) {
+    return '${(count / 1000000).toStringAsFixed(1).replaceAll('.0', '')}M';
+  } else if (count >= 1000) {
+    return '${(count / 1000).toStringAsFixed(1).replaceAll('.0', '')}k';
+  }
+  return count.toString();
+}
+
+int _asInt(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
+
 class _SocialPageState extends State<SocialPage> {
-  static const _hiddenUsernames = {
-    "aarav.maheta",
-    "aarav.mehta",
-    "isha.kapoor",
-    "vikram.s",
-    "maya.singh",
-    "rohan.dj",
-    "simran.k",
-    "karan_beats",
-  };
+  static const int _pageSize = 10;
 
-  late final List<Map<String, dynamic>> _visiblePosts = dummyPosts
-      .where((post) {
-        final username = post["username"]?.toString().toLowerCase();
-        return username == null || !_hiddenUsernames.contains(username);
-      })
-      .toList()
-    ..shuffle();
-
+  List<Map<String, dynamic>> _posts = [];
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _filteredPosts = [];
   final ScrollController _scrollController = ScrollController();
   bool _showScrollToTop = false;
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
 
   @override
   void initState() {
     super.initState();
-    _filteredPosts = _visiblePosts;
     _searchController.addListener(() {
       _filterPosts(_searchController.text);
     });
     _scrollController.addListener(() {
+      if (_scrollController.hasClients &&
+          _scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 600) {
+        _loadMore();
+      }
       if (_scrollController.offset > 200) {
         if (!_showScrollToTop) {
           setState(() {
@@ -327,10 +334,73 @@ class _SocialPageState extends State<SocialPage> {
         }
       }
     });
+    _loadFeed(refresh: true);
+  }
+
+  Future<void> _loadFeed({bool refresh = false}) async {
+    if (refresh) {
+      setState(() {
+        _loading = _posts.isEmpty;
+        _page = 1;
+        _hasMore = true;
+      });
+    }
+    try {
+      final res = await Api.feed(page: 1, limit: _pageSize);
+      if (!mounted) return;
+      final rows = (res['data'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final total = res['total'];
+      setState(() {
+        _posts = rows;
+        _loading = false;
+        _page = 1;
+        _hasMore = total is num ? rows.length < total.toInt() : rows.length >= _pageSize;
+      });
+      _filterPosts(_searchController.text);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+      });
+      showApiError(e, 'Could not load feed');
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore) return;
+    setState(() {
+      _loadingMore = true;
+    });
+    try {
+      final next = _page + 1;
+      final res = await Api.feed(page: next, limit: _pageSize);
+      if (!mounted) return;
+      final rows = (res['data'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final known = _posts.map((p) => p['id']?.toString()).toSet();
+      final fresh = rows.where((p) => !known.contains(p['id']?.toString())).toList();
+      final total = res['total'];
+      setState(() {
+        _posts = [..._posts, ...fresh];
+        _page = next;
+        _loadingMore = false;
+        _hasMore = rows.isNotEmpty && (total is num ? _posts.length < total.toInt() : rows.length >= _pageSize);
+      });
+      _filterPosts(_searchController.text);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+      });
+      showApiError(e, 'Could not load more posts');
+    }
   }
 
   void _filterPosts(String query) {
-    final visiblePosts = _visiblePosts;
+    final visiblePosts = _posts;
     if (query.isEmpty) {
       setState(() {
         _filteredPosts = visiblePosts;
@@ -355,10 +425,23 @@ class _SocialPageState extends State<SocialPage> {
     );
   }
 
+  Future<void> _openStory(Map<String, dynamic> post) async {
+    final author = post["author"] is Map ? Map<String, dynamic>.from(post["author"] as Map) : <String, dynamic>{};
+    final model = await fetchUserProfileModel(
+      userId: author["id"]?.toString(),
+      username: post["username"]?.toString(),
+    );
+    if (model == null || !mounted) return;
+    Get.to(
+      () => UserStoryPage(authorProfile: model),
+      transition: Transition.zoom,
+    );
+  }
+
   Widget _buildStoryView() {
-    final currentUser = getUserProfile("advaith.srivatsa");
+    final myAvatar = (Session.user?['avatar'] ?? Session.user?['userAvatar'] ?? '').toString();
     final storiesByUser = <String, Map<String, dynamic>>{};
-    for (final post in _visiblePosts) {
+    for (final post in _posts) {
       final username = post["username"]?.toString();
       if (username != null && username.isNotEmpty) {
         storiesByUser.putIfAbsent(username, () => post);
@@ -387,7 +470,7 @@ class _SocialPageState extends State<SocialPage> {
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white.withOpacity(0.2), width: 1),
                           image: DecorationImage(
-                            image: AssetImage(currentUser.userAvatar),
+                            image: appImageProvider(myAvatar),
                             fit: BoxFit.cover,
                           ),
                         ),
@@ -423,12 +506,7 @@ class _SocialPageState extends State<SocialPage> {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
             child: TapScale(
-              onTap: () {
-                Get.to(
-                  () => UserStoryPage(authorProfile: getUserProfile(post["username"])),
-                  transition: Transition.zoom,
-                );
-              },
+              onTap: () => _openStory(post),
               child: Column(
                 children: [
                   Container(
@@ -453,7 +531,7 @@ class _SocialPageState extends State<SocialPage> {
                         color: Colors.black,
                         border: Border.all(color: Colors.black, width: 2),
                         image: DecorationImage(
-                          image: AssetImage(post["userAvatar"]),
+                          image: appImageProvider(post["userAvatar"]?.toString()),
                           fit: BoxFit.cover,
                         ),
                       ),
@@ -463,7 +541,7 @@ class _SocialPageState extends State<SocialPage> {
                   SizedBox(
                     width: 70,
                     child: Text(
-                      post["username"],
+                      post["username"]?.toString() ?? '',
                       style: const TextStyle(color: Colors.white, fontSize: 11),
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -528,8 +606,9 @@ class _SocialPageState extends State<SocialPage> {
               title: const Text("Popular social feeds",style: TextStyle(fontSize: 16,color: Colors.white,fontWeight: FontWeight.bold),),
               actions: [
                 TapScale(
-                  onTap: () {
-                    Get.to(const NewPostPage(),transition: Transition.fadeIn);
+                  onTap: () async {
+                    await Get.to(const NewPostPage(),transition: Transition.fadeIn);
+                    if (mounted) _loadFeed(refresh: true);
                   },
                   child: Padding(
                     padding: const EdgeInsets.only(right: 10),
@@ -609,33 +688,67 @@ class _SocialPageState extends State<SocialPage> {
             SliverToBoxAdapter(
               child: _buildStoryView(),
             ),
-            SliverPadding(
-              padding: const EdgeInsets.only(top: 8.0, left: 8.0, right: 8.0, bottom: 100.0),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final post = _filteredPosts[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 25.0),
-                      child: PostWidget(
-                        index: index,
-                        username: post["username"],
-                        userType: post["userType"],
-                        userAvatar: post["userAvatar"],
-                        captionHighlight: post["captionHighlight"],
-                        caption: post["caption"],
-                        mediaList: post["mediaList"],
-                        initialLikes: post["likes"],
-                        comments: post["comments"],
-                        views: post["views"],
-                        timeAgo: post["timeAgo"] ?? "Just now",
-                      ).heroEntrance(delay: Motion.staggerStep * (index > 2 ? 2 : index)),
-                    );
-                  },
-                  childCount: _filteredPosts.length,
+            if (_loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 60),
+                  child: Center(child: CircularProgressIndicator(color: Colors.white)),
+                ),
+              )
+            else if (_filteredPosts.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 60),
+                  child: Center(
+                    child: Text(
+                      _searchController.text.isEmpty ? "No posts yet" : "No posts found",
+                      style: const TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.only(top: 8.0, left: 8.0, right: 8.0, bottom: 100.0),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      if (index >= _filteredPosts.length) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: CircularProgressIndicator(color: Colors.white)),
+                        );
+                      }
+                      final post = _filteredPosts[index];
+                      final author = post["author"] is Map ? Map<String, dynamic>.from(post["author"] as Map) : <String, dynamic>{};
+                      final media = (post["mediaList"] as List? ?? const [])
+                          .map((e) => Map<String, dynamic>.from(e as Map))
+                          .toList();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 25.0),
+                        child: PostWidget(
+                          key: ValueKey(post["id"]?.toString() ?? 'post_$index'),
+                          index: index,
+                          postId: post["id"]?.toString(),
+                          authorId: author["id"]?.toString(),
+                          initialLiked: post["likedByMe"] == true,
+                          username: post["username"]?.toString() ?? '',
+                          userType: post["userType"]?.toString() ?? '',
+                          userAvatar: post["userAvatar"]?.toString() ?? '',
+                          captionHighlight: post["captionHighlight"]?.toString() ?? '',
+                          caption: post["caption"]?.toString() ?? '',
+                          mediaList: media,
+                          initialLikes: _asInt(post["likes"]),
+                          comments: formatSocialCount(_asInt(post["comments"])),
+                          views: formatSocialCount(_asInt(post["views"])),
+                          timeAgo: post["timeAgo"]?.toString() ?? "Just now",
+                        ).heroEntrance(delay: Motion.staggerStep * (index > 2 ? 2 : index)),
+                      );
+                    },
+                    childCount: _filteredPosts.length + (_loadingMore ? 1 : 0),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -657,8 +770,16 @@ class PostWidget extends StatefulWidget {
   final String timeAgo;
   final bool isHomePage;
 
+  /// Backend ids. When [postId] is null the card behaves as a static (local-only) post.
+  final String? postId;
+  final String? authorId;
+  final bool initialLiked;
+
   const PostWidget({
     Key? key,
+    this.postId,
+    this.authorId,
+    this.initialLiked = false,
     required this.index,
     required this.username,
     required this.userType,
@@ -683,11 +804,50 @@ class _PostWidgetState extends State<PostWidget> {
   bool isSaved = false;
   bool isMuted = true;
   late int likesCount;
+  late String commentsLabel;
+  bool _likeBusy = false;
+
+  bool get _live => widget.postId != null && widget.postId!.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     likesCount = widget.initialLikes;
+    isLiked = widget.initialLiked;
+    commentsLabel = widget.comments;
+  }
+
+  void _openAuthorProfile() {
+    if (_live) {
+      openUserProfile(userId: widget.authorId, username: widget.username);
+    } else {
+      Get.to(
+        () => ProfilePage(
+          userProfile: getUserProfile(widget.username),
+          isCurrentUser: false,
+          showBackButton: true,
+        ),
+        transition: Transition.rightToLeftWithFade,
+      );
+    }
+  }
+
+  Future<void> _openAuthorStory() async {
+    if (_live) {
+      final model = await fetchUserProfileModel(userId: widget.authorId, username: widget.username);
+      if (model == null || !mounted) return;
+      Get.to(
+        () => UserStoryPage(authorProfile: model),
+        transition: Transition.zoom,
+      );
+    } else {
+      Get.to(
+        () => UserStoryPage(
+          authorProfile: getUserProfile(widget.username),
+        ),
+        transition: Transition.zoom,
+      );
+    }
   }
 
   void toggleSave() {
@@ -696,7 +856,10 @@ class _PostWidgetState extends State<PostWidget> {
     });
   }
 
-  void toggleLike() {
+  Future<void> toggleLike() async {
+    if (_likeBusy) return;
+    final previousLiked = isLiked;
+    final previousCount = likesCount;
     setState(() {
       if (isLiked) {
         likesCount--;
@@ -706,6 +869,25 @@ class _PostWidgetState extends State<PostWidget> {
         isLiked = true;
       }
     });
+    if (!_live) return;
+    _likeBusy = true;
+    try {
+      final res = await Api.toggleLike(widget.postId!);
+      _likeBusy = false;
+      if (!mounted) return;
+      setState(() {
+        if (res['liked'] is bool) isLiked = res['liked'] as bool;
+        if (res['likesCount'] is num) likesCount = (res['likesCount'] as num).toInt();
+      });
+    } catch (e) {
+      _likeBusy = false;
+      if (!mounted) return;
+      setState(() {
+        isLiked = previousLiked;
+        likesCount = previousCount;
+      });
+      showApiError(e);
+    }
   }
 
   String formatLikes(int likes) {
@@ -749,14 +931,7 @@ class _PostWidgetState extends State<PostWidget> {
                           Row(
                             children: [
                               TapScale(
-                                onTap: () {
-                                  Get.to(
-                                    () => UserStoryPage(
-                                      authorProfile: getUserProfile(widget.username),
-                                    ),
-                                    transition: Transition.zoom,
-                                  );
-                                },
+                                onTap: _openAuthorStory,
                                 child: Container(
                                   padding: const EdgeInsets.all(2.5),
                                   decoration: const BoxDecoration(
@@ -778,7 +953,7 @@ class _PostWidgetState extends State<PostWidget> {
                                       shape: BoxShape.circle,
                                       color: Colors.white,
                                       border: Border.all(color: Colors.black, width: 2),
-                                      image: DecorationImage(image: AssetImage(widget.userAvatar), fit: BoxFit.cover)
+                                      image: DecorationImage(image: appImageProvider(widget.userAvatar), fit: BoxFit.cover)
                                     ),
                                   ),
                                 ),
@@ -786,16 +961,7 @@ class _PostWidgetState extends State<PostWidget> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: TapScale(
-                                  onTap: () {
-                                    Get.to(
-                                      () => ProfilePage(
-                                        userProfile: getUserProfile(widget.username),
-                                        isCurrentUser: false,
-                                        showBackButton: true,
-                                      ),
-                                      transition: Transition.rightToLeftWithFade,
-                                    );
-                                  },
+                                  onTap: _openAuthorProfile,
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
@@ -850,7 +1016,7 @@ class _PostWidgetState extends State<PostWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: Image.asset(media["url"], fit: BoxFit.cover),
+                            child: AppImage(media["url"]?.toString(), fit: BoxFit.cover),
                           );
                         }
                       }).toList(),
@@ -924,6 +1090,7 @@ class _PostWidgetState extends State<PostWidget> {
                                         builder: (context) => LikesBottomSheet(
                                           likesCount: likesCount,
                                           postOwnerUsername: widget.username,
+                                          postId: _live ? widget.postId : null,
                                         ),
                                       );
                                     },
@@ -943,7 +1110,15 @@ class _PostWidgetState extends State<PostWidget> {
                                     backgroundColor: Colors.transparent,
                                     builder: (context) => CommentBottomSheet(
                                       postOwnerUsername: widget.username,
-                                      commentsCount: widget.comments,
+                                      commentsCount: commentsLabel,
+                                      postId: _live ? widget.postId : null,
+                                      onCountChanged: (n) {
+                                        if (mounted) {
+                                          setState(() {
+                                            commentsLabel = formatSocialCount(n);
+                                          });
+                                        }
+                                      },
                                     ),
                                   );
                                 },
@@ -952,7 +1127,7 @@ class _PostWidgetState extends State<PostWidget> {
                                      SvgPicture.asset("assets/feed/comment.svg",height: Get.width/22,width: Get.width/22,fit: BoxFit.contain,),
                                     const SizedBox(width: 6),
                                     Text(
-                                      widget.comments,
+                                      commentsLabel,
                                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                                     ),
                                   ],

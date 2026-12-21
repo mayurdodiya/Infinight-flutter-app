@@ -6,10 +6,13 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:login/HomeScreens/profile_page.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
 import 'package:login/SocialScreens/user_story_page.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/Utils/likes_bottom_sheet.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -31,9 +34,32 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
   late final ScrollController _scrollController;
   late final List<GlobalKey> _itemKeys;
 
+  /// postId -> {likedByMe, likes, comments} fetched from the backend.
+  Map<String, Map<String, dynamic>> _live = {};
+
+  Future<void> _loadLiveState() async {
+    try {
+      final userId = await resolveUserId(widget.authorProfile.username);
+      if (userId == null || !mounted) return;
+      final res = await Api.userPosts(userId, limit: 100);
+      if (!mounted) return;
+      final map = <String, Map<String, dynamic>>{};
+      for (final e in (res['data'] as List? ?? const [])) {
+        final m = Map<String, dynamic>.from(e as Map);
+        map[(m['id'] ?? '').toString()] = m;
+      }
+      setState(() {
+        _live = map;
+      });
+    } catch (_) {
+      // Like state is a nicety; the grid payload already has counts.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadLiveState();
     _scrollController = ScrollController();
     _itemKeys = List.generate(
       widget.authorProfile.posts.length,
@@ -141,7 +167,8 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
               padding: const EdgeInsets.only(right: 14.0),
               child: CircleAvatar(
                 radius: 17,
-                backgroundImage: AssetImage(widget.authorProfile.userAvatar),
+                backgroundColor: Colors.white12,
+                backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
               ),
             ),
           ],
@@ -158,6 +185,7 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
               authorProfile: widget.authorProfile,
               postIndex: index,
               totalPosts: widget.authorProfile.posts.length,
+              live: _live[post.id],
             );
           },
         ),
@@ -172,8 +200,12 @@ class SinglePostFeedCard extends StatefulWidget {
   final int postIndex;
   final int totalPosts;
 
+  /// Latest backend state for this post (likedByMe / likes / comments), when known.
+  final Map<String, dynamic>? live;
+
   const SinglePostFeedCard({
     super.key,
+    this.live,
     required this.post,
     required this.authorProfile,
     required this.postIndex,
@@ -191,14 +223,63 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
   bool _isMuted = true;
   bool _showHeartAnimation = false;
   late int _likesCount;
+  late String _commentsLabel;
+  bool _likeBusy = false;
+
+  static final RegExp _objectId = RegExp(r'^[a-f0-9]{24}$');
+  bool get _isLive => _objectId.hasMatch(widget.post.id);
 
   @override
   void initState() {
     super.initState();
     _likesCount = widget.post.likes;
+    _commentsLabel = widget.post.comments;
+    _applyLive(widget.live);
+  }
+
+  @override
+  void didUpdateWidget(covariant SinglePostFeedCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.live, widget.live) && !_likeBusy) {
+      _applyLive(widget.live);
+    }
+  }
+
+  void _applyLive(Map<String, dynamic>? live) {
+    if (live == null) return;
+    if (live['likedByMe'] is bool) _isLiked = live['likedByMe'] as bool;
+    final likes = live['likes'];
+    if (likes is num) _likesCount = likes.toInt();
+    final comments = live['comments'];
+    if (comments is num) _commentsLabel = _formatLikes(comments.toInt());
+  }
+
+  Future<void> _syncLike(bool wantLiked) async {
+    if (!_isLive || _likeBusy) return;
+    final previousLiked = !wantLiked;
+    final previousCount = wantLiked ? _likesCount - 1 : _likesCount + 1;
+    _likeBusy = true;
+    try {
+      final res = await Api.toggleLike(widget.post.id);
+      _likeBusy = false;
+      if (!mounted) return;
+      setState(() {
+        if (res['liked'] is bool) _isLiked = res['liked'] as bool;
+        if (res['likesCount'] is num) _likesCount = (res['likesCount'] as num).toInt();
+      });
+    } catch (e) {
+      _likeBusy = false;
+      if (!mounted) return;
+      setState(() {
+        _isLiked = previousLiked;
+        _likesCount = previousCount;
+      });
+      showApiError(e);
+    }
   }
 
   void _toggleLike() {
+    if (_likeBusy) return;
     setState(() {
       _isLiked = !_isLiked;
       if (_isLiked) {
@@ -207,15 +288,37 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
         _likesCount--;
       }
     });
+    _syncLike(_isLiked);
+  }
+
+  void _openComments() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => CommentBottomSheet(
+        postOwnerUsername: widget.authorProfile.username,
+        postId: _isLive ? widget.post.id : null,
+        onCountChanged: (n) {
+          if (mounted) {
+            setState(() {
+              _commentsLabel = _formatLikes(n);
+            });
+          }
+        },
+      ),
+    );
   }
 
   void _triggerDoubleTapLike() {
+    if (_likeBusy) return;
     if (!_isLiked) {
       setState(() {
         _isLiked = true;
         _likesCount++;
         _showHeartAnimation = true;
       });
+      _syncLike(true);
     } else {
       setState(() {
         _showHeartAnimation = true;
@@ -287,7 +390,8 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                         ),
                         child: CircleAvatar(
                           radius: 17,
-                          backgroundImage: AssetImage(widget.authorProfile.userAvatar),
+                          backgroundColor: Colors.white12,
+                          backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
                         ),
                       ),
                     ),
@@ -378,8 +482,8 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                               ),
                             );
                           } else {
-                            return Image.asset(
-                              media["url"],
+                            return AppImage(
+                              media["url"]?.toString(),
                               fit: BoxFit.cover,
                               width: double.infinity,
                             );
@@ -445,14 +549,7 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                     ),
                     const SizedBox(width: 16),
                     TapScale(
-                      onTap: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (context) => const CommentBottomSheet(),
-                        );
-                      },
+                      onTap: _openComments,
                       child: SvgPicture.asset("assets/feed/comment.svg",width: Get.width/18,height: Get.width/18,fit: BoxFit.cover,color: Colors.white,),
                     ),
                     const SizedBox(width: 16),
@@ -495,6 +592,7 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                       builder: (context) => LikesBottomSheet(
                         likesCount: _likesCount,
                         postOwnerUsername: widget.authorProfile.username,
+                        postId: _isLive ? widget.post.id : null,
                       ),
                     );
                   },
@@ -553,16 +651,9 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14.0),
                 child: GestureDetector(
-                  onTap: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (context) => const CommentBottomSheet(),
-                    );
-                  },
+                  onTap: _openComments,
                   child: Text(
-                    "View all ${widget.post.comments} comments",
+                    "View all $_commentsLabel comments",
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.55),
                       fontSize: 12,

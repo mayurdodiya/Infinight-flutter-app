@@ -1,9 +1,65 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:login/HomeScreens/subscription_page.dart';
+import 'package:login/Services/api.dart';
 import 'package:login/Utils/motion.dart';
 
-class MyPlanPage extends StatelessWidget {
+class MyPlanPage extends StatefulWidget {
   const MyPlanPage({super.key});
+
+  @override
+  State<MyPlanPage> createState() => _MyPlanPageState();
+}
+
+class _MyPlanPageState extends State<MyPlanPage> {
+  static const List<String> _fallbackBenefits = [
+    "Priority Access to Exclusive Events",
+    "VIP Table Reservations",
+    "24/7 Concierge Support",
+    "Complimentary Drinks at Partner Venues",
+    "Networking with Elite Members",
+  ];
+
+  static const List<String> _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
+  bool _loading = true;
+  Map<String, dynamic>? _active;
+  List<String> _benefits = _fallbackBenefits;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await Api.mySubscriptions();
+      final a = res['active'];
+      if (mounted) {
+        setState(() => _active = a is Map ? Map<String, dynamic>.from(a) : null);
+      }
+    } catch (_) {
+      // leave as no active plan
+    }
+    try {
+      final cfg = await Api.appConfig();
+      final b = cfg['planBenefits'];
+      if (b is List && b.isNotEmpty && mounted) {
+        setState(() => _benefits = b.map((e) => e.toString()).toList());
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  String _validUntil() {
+    final raw = _active?['endsAt'];
+    final d = raw == null ? null : DateTime.tryParse(raw.toString())?.toLocal();
+    if (d == null) return '';
+    return "Valid until ${_months[d.month - 1]} ${d.day}, ${d.year}";
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,11 +105,10 @@ class MyPlanPage extends StatelessWidget {
                 ),
               ).entrance(index: 1),
               const SizedBox(height: 16),
-              _buildBenefitRow("Priority Access to Exclusive Events").entrance(index: 2),
-              _buildBenefitRow("VIP Table Reservations").entrance(index: 3),
-              _buildBenefitRow("24/7 Concierge Support").entrance(index: 4),
-              _buildBenefitRow("Complimentary Drinks at Partner Venues").entrance(index: 5),
-              _buildBenefitRow("Networking with Elite Members").entrance(index: 6),
+              ...List.generate(
+                _benefits.length,
+                (i) => _buildBenefitRow(_benefits[i]).entrance(index: i + 2),
+              ),
             ],
           ),
         ),
@@ -62,6 +117,17 @@ class MyPlanPage extends StatelessWidget {
   }
 
   Widget _buildPlanCard() {
+    if (_loading) {
+      return Container(
+        width: double.infinity,
+        height: 200,
+        alignment: Alignment.center,
+        child: const CircularProgressIndicator(color: Colors.white),
+      );
+    }
+    final hasPlan = _active != null;
+    final planName = hasPlan ? (_active!['planName'] ?? '').toString() : '';
+    final validity = hasPlan ? _validUntil() : 'Subscribe to unlock member benefits';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
@@ -100,34 +166,35 @@ class MyPlanPage extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      Color(0xffF9F9F9),
-                      Color(0xff7A7B7F),
-                    ],
+              if (hasPlan)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0xffF9F9F9),
+                        Color(0xff7A7B7F),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  "ACTIVE",
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+                  child: const Text(
+                    "ACTIVE",
+                    style: TextStyle(
+                      color: Colors.black87,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 16),
-          const Text(
-            "Gold Member",
-            style: TextStyle(
+          Text(
+            hasPlan ? "$planName Member" : "No active plan",
+            style: const TextStyle(
               color: Colors.black87,
               fontSize: 32,
               fontWeight: FontWeight.w900,
@@ -135,9 +202,9 @@ class MyPlanPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            "Valid until Dec 31, 2026",
-            style: TextStyle(
+          Text(
+            validity,
+            style: const TextStyle(
               color: Colors.black87,
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -145,7 +212,7 @@ class MyPlanPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           TapScale(
-            onTap: () {},
+            onTap: () => Get.to(() => const SubscriptionPage(), transition: Transition.rightToLeft),
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -161,8 +228,8 @@ class MyPlanPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               alignment: Alignment.center,
-              child: const Text(
-                "Upgrade Plan",
+              child: Text(
+                hasPlan ? "Upgrade Plan" : "View Plans",
                 style: TextStyle(
                   color: Colors.black87,
                   fontSize: 14,

@@ -1,3 +1,52 @@
+import 'package:login/Services/api.dart';
+import 'package:login/Services/api_client.dart';
+
+/// Null-safe readers for backend JSON (values may be null / num / String).
+String dstr(dynamic v, [String fallback = '']) {
+  if (v == null) return fallback;
+  final s = v.toString();
+  return s.isEmpty ? fallback : s;
+}
+
+Map<String, dynamic> dmap(dynamic v) =>
+    v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+List<Map<String, dynamic>> dlist(dynamic v) => v is List
+    ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+    : <Map<String, dynamic>>[];
+
+/// Human readable message for any error thrown by the API layer.
+String apiErr(Object e, [String fallback = 'Something went wrong. Please try again.']) =>
+    e is ApiException ? e.message : fallback;
+
+List<String> dstrings(dynamic v) =>
+    v is List ? v.map((e) => e.toString()).toList() : <String>[];
+
+/// Backend-driven app configuration (ticker + venue category pills),
+/// loaded once and shared by Home and Explore. Falls back to the bundled
+/// defaults in [ClubData] until (or if) the request fails.
+class AppConfigCache {
+  AppConfigCache._();
+
+  static List<String> ticker = ClubData.tickerMessages;
+  static List<String> categories = ClubData.venueCategories;
+  static bool _loaded = false;
+
+  static Future<void> load() async {
+    if (_loaded) return;
+    try {
+      final cfg = await Api.appConfig();
+      final t = dstrings(cfg['tickerMessages']);
+      final c = dstrings(cfg['venueCategories']);
+      if (t.isNotEmpty) ticker = t;
+      if (c.isNotEmpty) categories = c;
+      _loaded = true;
+    } catch (_) {
+      // keep defaults
+    }
+  }
+}
+
 /// Central demo dataset for the Home, Venue and Subscription screens.
 ///
 /// Every entry points at the poster artwork and clips in `assets/newImages/`,

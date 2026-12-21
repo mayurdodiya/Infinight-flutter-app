@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import 'package:flutter_intl_phone_field/flutter_intl_phone_field.dart';
 import 'package:flutter_intl_phone_field/country_picker_dialog.dart';
 import 'package:login/AuthScreens/otp_page.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/api_client.dart';
 
 import '../Utils/motion.dart';
 
@@ -20,6 +22,27 @@ class _LoginPageState extends State<LoginPage> {
   final ShakeController _shakeController = ShakeController();
 
   GlobalKey<FormState> login = GlobalKey();
+  String _countryCode = '+91';
+  String _number = '';
+  bool _loading = false;
+
+  Future<void> _sendOtp() async {
+    if (_loading) return;
+    if (!login.currentState!.validate()) return;
+    setState(() => _loading = true);
+    try {
+      await Api.sendOtp(_countryCode, _number);
+      if (!mounted) return;
+      Get.to(OtpPage(countryCode: _countryCode, phone: _number), transition: Transition.fadeIn);
+    } on ApiException catch (e) {
+      final msg = e.code == 'USER_NOT_FOUND' ? 'No account found, please register' : e.message;
+      Get.snackbar('Login', msg, snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } catch (e) {
+      Get.snackbar('Login', 'Something went wrong. Please try again.', snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -185,7 +208,10 @@ class _LoginPageState extends State<LoginPage> {
                                   ),
                                 ),
                                 onChanged: (phone) {
-                                  print(phone.completeNumber);
+                                  _number = phone.number;
+                                },
+                                onCountryChanged: (country) {
+                                  _countryCode = '+${country.dialCode}';
                                 },
                               ),
                 
@@ -193,12 +219,7 @@ class _LoginPageState extends State<LoginPage> {
                 
                               // Send OTP Button
                               TapScale(
-                                onTap: () {
-                                  if(login.currentState!.validate())
-                                    {
-                                      Get.to(OtpPage(),transition: Transition.fadeIn);
-                                    }
-                                },
+                                onTap: _sendOtp,
                                 child: Container(
                                   width: double.infinity,
                                   height: Get.width/9,
@@ -214,14 +235,20 @@ class _LoginPageState extends State<LoginPage> {
                                     borderRadius: BorderRadius.circular(30),
                                   ),
                                   alignment: Alignment.center,
-                                  child: const Text(
-                                    'Send OTP',
-                                    style: TextStyle(
-                                      color: Colors.black87,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                  child: _loading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                                        )
+                                      : const Text(
+                                          'Send OTP',
+                                          style: TextStyle(
+                                            color: Colors.black87,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],

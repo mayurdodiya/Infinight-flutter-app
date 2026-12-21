@@ -1,11 +1,16 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/session.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
+import 'app_image.dart';
 import 'motion.dart';
-import '../HomeScreens/profile_page.dart';
-import '../SocialScreens/user_profile_data.dart';
+
 class CommentItem {
-  final String id;
+  String id;
+  final String userId;
+  final String? parentId;
   final String username;
   final String userAvatar;
   final String text;
@@ -18,6 +23,8 @@ class CommentItem {
 
   CommentItem({
     required this.id,
+    this.userId = '',
+    this.parentId,
     required this.username,
     required this.userAvatar,
     required this.text,
@@ -30,14 +37,43 @@ class CommentItem {
   }) : replies = replies ?? [];
 }
 
+String _str(dynamic v) => v == null ? '' : v.toString();
+
+CommentItem commentItemFromJson(Map<String, dynamic> j, {String? parentId}) {
+  final user = j['user'] is Map ? Map<String, dynamic>.from(j['user'] as Map) : <String, dynamic>{};
+  final id = _str(j['id'] ?? j['_id']);
+  final likes = j['likesCount'];
+  return CommentItem(
+    id: id,
+    userId: _str(user['id'] ?? j['userId']),
+    parentId: parentId,
+    username: _str(j['username'] ?? user['username']),
+    userAvatar: _str(j['userAvatar'] ?? user['avatar'] ?? user['userAvatar']),
+    text: _str(j['text'] ?? j['description']),
+    timeAgo: _str(j['timeAgo']).isEmpty ? 'Just now' : _str(j['timeAgo']),
+    isVerified: true,
+    likesCount: likes is num ? likes.toInt() : 0,
+    isLiked: j['isLiked'] == true,
+    replies: (j['replies'] as List? ?? const [])
+        .map((e) => commentItemFromJson(Map<String, dynamic>.from(e as Map), parentId: id))
+        .toList(),
+  );
+}
+
 class CommentBottomSheet extends StatefulWidget {
   final String? postOwnerUsername;
   final String? commentsCount;
+  final String? postId;
+
+  /// Reports the total number of comments (incl. replies) after load / add / delete.
+  final ValueChanged<int>? onCountChanged;
 
   const CommentBottomSheet({
     super.key,
     this.postOwnerUsername,
     this.commentsCount,
+    this.postId,
+    this.onCountChanged,
   });
 
   @override
@@ -50,6 +86,20 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
   late TabController _tabController;
   
   bool _isTyping = false;
+  bool _loadingComments = false;
+  bool _loadingLikes = false;
+  bool _sending = false;
+
+  bool get _live => widget.postId != null && widget.postId!.isNotEmpty;
+  String get _myId => _str(Session.user?['id']);
+  String get _myAvatar {
+    final a = _str(Session.user?['avatar'] ?? Session.user?['userAvatar']);
+    return a.isEmpty ? 'assets/explore/club5.jpg' : a;
+  }
+  String get _myUsername {
+    final u = _str(Session.user?['username']);
+    return u.isEmpty ? 'you' : u;
+  }
   String? _replyingToUsername;
   String? _replyingToCommentId;
 
@@ -74,7 +124,7 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
       setState(() {});
     });
     _commentController.addListener(_onTextChanged);
-    _comments = [
+    _comments = _live ? <CommentItem>[] : [
       CommentItem(
         id: "c1",
         username: "aarav.mehta",
@@ -158,6 +208,89 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
         isLiked: false,
       ),
     ];
+    if (_live) {
+      _likes.clear();
+      _loadComments();
+      _loadLikes();
+    }
+  }
+
+  int _totalCount() {
+    var n = 0;
+    for (final c in _comments) {
+      n += 1 + c.replies.length;
+    }
+    return n;
+  }
+
+  void _notifyCount() {
+    widget.onCountChanged?.call(_totalCount());
+  }
+
+  Future<void> _loadComments() async {
+    _loadingComments = true;
+    try {
+      final rows = await Api.comments(widget.postId!);
+      if (!mounted) return;
+      setState(() {
+        _comments = rows.map((e) => commentItemFromJson(e)).toList();
+        _loadingComments = false;
+      });
+      _notifyCount();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingComments = false);
+      showApiError(e);
+    }
+  }
+
+  Future<void> _loadLikes() async {
+    _loadingLikes = true;
+    try {
+      final rows = await Api.likes(widget.postId!);
+      if (!mounted) return;
+      setState(() {
+        _likes
+          ..clear()
+          ..addAll(rows.map((u) => <String, dynamic>{
+                'id': _str(u['id']),
+                'username': _str(u['username']),
+                'userAvatar': _str(u['avatar'] ?? u['userAvatar']),
+                'name': _str(u['name'] ?? u['fullName']),
+                'isFollowing': u['isFollowing'] == true,
+                'isSelf': u['isSelf'] == true,
+              }));
+        _loadingLikes = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingLikes = false);
+      showApiError(e);
+    }
+  }
+
+  Future<void> _toggleFollowLike(Map<String, dynamic> like) async {
+    final previous = like['isFollowing'] == true;
+    setState(() {
+      like['isFollowing'] = !previous;
+    });
+    final id = _str(like['id']);
+    if (id.isEmpty) return;
+    try {
+      final res = await Api.toggleFollow(id);
+      if (!mounted) return;
+      if (res['following'] is bool) {
+        setState(() {
+          like['isFollowing'] = res['following'] as bool;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        like['isFollowing'] = previous;
+      });
+      showApiError(e);
+    }
   }
 
   void _onTextChanged() {
@@ -203,14 +336,17 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
     });
   }
 
-  void _addComment() {
+  Future<void> _addComment() async {
     final text = _commentController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _sending) return;
+    final parentId = _replyingToCommentId;
 
     final newComment = CommentItem(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      username: "you",
-      userAvatar: "assets/explore/club5.jpg",
+      id: "tmp_${DateTime.now().millisecondsSinceEpoch}",
+      userId: _myId,
+      parentId: parentId,
+      username: _myUsername,
+      userAvatar: _myAvatar,
       text: text,
       timeAgo: "Just now",
       isVerified: false,
@@ -219,10 +355,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
     );
 
     setState(() {
-      if (_replyingToCommentId != null) {
+      if (parentId != null) {
         // Find targeted parent comment
         for (var c in _comments) {
-          if (c.id == _replyingToCommentId) {
+          if (c.id == parentId) {
             c.replies.add(newComment);
             c.showReplies = true;
             break;
@@ -237,9 +373,34 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
     });
 
     FocusScope.of(context).unfocus();
+    if (!_live) return;
+
+    _sending = true;
+    try {
+      final res = await Api.addComment(widget.postId!, text, parentId: parentId);
+      final realId = _str(res['id'] ?? res['_id']);
+      if (realId.isNotEmpty) newComment.id = realId;
+      _sending = false;
+      if (!mounted) return;
+      setState(() {});
+      _notifyCount();
+    } catch (e) {
+      _sending = false;
+      if (!mounted) return;
+      setState(() {
+        _comments.remove(newComment);
+        for (final c in _comments) {
+          c.replies.remove(newComment);
+        }
+        _commentController.text = text;
+      });
+      showApiError(e);
+    }
   }
 
-  void _toggleLike(CommentItem item) {
+  Future<void> _toggleLike(CommentItem item) async {
+    final wasLiked = item.isLiked;
+    final prevCount = item.likesCount;
     setState(() {
       if (item.isLiked) {
         item.isLiked = false;
@@ -249,6 +410,58 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
         item.likesCount++;
       }
     });
+    if (!_live || item.id.startsWith('tmp_')) return;
+    try {
+      final res = await Api.toggleCommentLike(item.id);
+      if (!mounted) return;
+      setState(() {
+        if (res['liked'] is bool) item.isLiked = res['liked'] as bool;
+        if (res['likesCount'] is num) item.likesCount = (res['likesCount'] as num).toInt();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        item.isLiked = wasLiked;
+        item.likesCount = prevCount;
+      });
+      showApiError(e);
+    }
+  }
+
+  Future<void> _confirmDelete(CommentItem item) async {
+    if (!_live || item.userId.isEmpty || item.userId != _myId || item.id.startsWith('tmp_')) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('Delete comment?', style: TextStyle(color: Colors.white, fontSize: 16)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await Api.deleteComment(item.id);
+      if (!mounted) return;
+      setState(() {
+        _comments.remove(item);
+        for (final c in _comments) {
+          c.replies.remove(item);
+        }
+      });
+      _notifyCount();
+    } catch (e) {
+      if (!mounted) return;
+      showApiError(e);
+    }
   }
 
   void _toggleShowReplies(CommentItem item) {
@@ -314,7 +527,16 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
               controller: _tabController,
               children: [
                 // Comments Tab
-                ListView.builder(
+                _loadingComments
+                    ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                    : _comments.isEmpty
+                        ? Center(
+                            child: Text(
+                              "No comments yet",
+                              style: TextStyle(color: Colors.grey[500], fontSize: 13),
+                            ),
+                          )
+                        : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   itemCount: _comments.length,
                   itemBuilder: (context, index) {
@@ -322,7 +544,9 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                   },
                 ),
                 // Likes Tab
-                ListView.builder(
+                _loadingLikes
+                    ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                    : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   itemCount: _likes.length,
                   itemBuilder: (context, index) {
@@ -330,21 +554,15 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                     final isFollowing = like['isFollowing'] as bool;
                     return ListTile(
                       onTap: () {
-                        Get.to(
-                          () => ProfilePage(
-                            userProfile: getUserProfile(like['username']),
-                            isCurrentUser: false,
-                            showBackButton: true,
-                          ),
-                          transition: Transition.rightToLeftWithFade,
-                        );
+                        openUserProfile(userId: _str(like['id']), username: _str(like['username']));
                       },
                       leading: CircleAvatar(
-                        backgroundImage: AssetImage(like['userAvatar']),
+                        backgroundColor: Colors.white12,
+                        backgroundImage: appImageProvider(_str(like['userAvatar'])),
                       ),
                       title: Text(like['username'], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       subtitle: Text(like['name'], style: TextStyle(color: Colors.grey[400])),
-                      trailing: SizedBox(
+                      trailing: like['isSelf'] == true ? null : SizedBox(
                         height: 32,
                         width: 95,
                         child: ElevatedButton(
@@ -355,11 +573,7 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                             padding: EdgeInsets.zero,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
-                          onPressed: () {
-                            setState(() {
-                              like['isFollowing'] = !isFollowing;
-                            });
-                          },
+                          onPressed: () => _toggleFollowLike(like),
                           child: Text(
                             isFollowing ? "Following" : "Follow",
                             style: const TextStyle(
@@ -437,9 +651,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
               color: const Color(0xFF121212),
               child: Row(
                 children: [
-                  const CircleAvatar(
+                  CircleAvatar(
                     radius: 18,
-                    backgroundImage: AssetImage("assets/explore/club5.jpg"),
+                    backgroundColor: Colors.white12,
+                    backgroundImage: appImageProvider(_myAvatar),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -487,7 +702,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
   }
 
   Widget _buildCommentTile(CommentItem comment, {bool isReply = false}) {
-    return Padding(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPress: () => _confirmDelete(comment),
+      child: Padding(
       padding: EdgeInsets.only(
         top: 12,
         bottom: 12,
@@ -501,19 +719,11 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
             children: [
               // Avatar
               GestureDetector(
-                onTap: () {
-                  Get.to(
-                    () => ProfilePage(
-                      userProfile: getUserProfile(comment.username),
-                      isCurrentUser: false,
-                      showBackButton: true,
-                    ),
-                    transition: Transition.rightToLeftWithFade,
-                  );
-                },
+                onTap: () => openUserProfile(userId: comment.userId, username: comment.username),
                 child: CircleAvatar(
                   radius: isReply ? 14 : 18,
-                  backgroundImage: AssetImage(comment.userAvatar),
+                  backgroundColor: Colors.white12,
+                  backgroundImage: appImageProvider(comment.userAvatar),
                 ),
               ),
               const SizedBox(width: 12),
@@ -535,16 +745,7 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                               fontSize: isReply ? 12 : 13,
                             ),
                             recognizer: TapGestureRecognizer()
-                              ..onTap = () {
-                                Get.to(
-                                  () => ProfilePage(
-                                    userProfile: getUserProfile(comment.username),
-                                    isCurrentUser: false,
-                                    showBackButton: true,
-                                  ),
-                                  transition: Transition.rightToLeftWithFade,
-                                );
-                              },
+                              ..onTap = () => openUserProfile(userId: comment.userId, username: comment.username),
                           ),
                           if (comment.isVerified) ...[
                             const WidgetSpan(
@@ -585,7 +786,7 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                         ],
                         const SizedBox(width: 14),
                         GestureDetector(
-                          onTap: () => _startReply(comment.username, isReply ? _replyingToCommentId ?? comment.id : comment.id),
+                          onTap: () => _startReply(comment.username, isReply ? (comment.parentId ?? _replyingToCommentId ?? comment.id) : comment.id),
                           child: Text(
                             "Reply",
                             style: TextStyle(
@@ -601,7 +802,17 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                 ),
               ),
 
-
+              GestureDetector(
+                onTap: () => _toggleLike(comment),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8, top: 4),
+                  child: Icon(
+                    comment.isLiked ? Icons.favorite : Icons.favorite_border,
+                    size: 16,
+                    color: comment.isLiked ? Colors.red : Colors.grey[500],
+                  ),
+                ),
+              ),
             ],
           ),
 
@@ -639,6 +850,7 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
               ),
           ],
         ],
+      ),
       ),
     );
   }

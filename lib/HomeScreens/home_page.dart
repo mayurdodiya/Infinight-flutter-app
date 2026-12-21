@@ -10,12 +10,15 @@ import 'package:login/HomeScreens/explore_page.dart';
 import 'package:login/HomeScreens/profile_page.dart';
 import 'package:login/HomeScreens/social_page.dart';
 import 'package:login/HomeScreens/subscription_page.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/session.dart';
 import 'package:login/VenueScreens/venue_data_page.dart';
 import 'package:login/main.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../Controller/notification_controller.dart';
+import '../Utils/app_image.dart';
 import '../Utils/app_theme.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
@@ -40,9 +43,163 @@ class _HomePageState extends State<HomePage>
   final RxInt offerIndex = 0.obs;
   final RxSet<int> savedNearby = <int>{}.obs;
 
+  // ---- backend data -------------------------------------------------------
+  // View-models keep the exact keys the card builders below already read.
+  List<Map<String, String>> _offers = [];
+  List<Map<String, String>> _trending = [];
+  List<Map<String, String>> _near = [];
+  final Map<String, Map<String, dynamic>> _raw = {};
+  List<String> _ticker = AppConfigCache.ticker;
+  bool _loading = true;
+
+  static String _money(dynamic v) {
+    final n = v is num ? v.round() : int.tryParse('$v');
+    if (n == null) return '';
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return '₹$buf';
+  }
+
+  String get _firstName {
+    final n = dstr(Session.user?['name']).trim();
+    return n.isEmpty ? 'there' : n.split(' ').first;
+  }
+
+  Future<void> _loadAll() async {
+    await Future.wait([_loadOffers(), _loadVenues(), _loadConfig()]);
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _loadConfig() async {
+    await AppConfigCache.load();
+    if (mounted) setState(() => _ticker = AppConfigCache.ticker);
+  }
+
+  Future<void> _loadOffers() async {
+    try {
+      final rows = await Api.offers();
+      if (!mounted) return;
+      setState(() {
+        _offers = rows
+            .map((o) => <String, String>{
+                  'title': dstr(o['title']),
+                  'subtitle': dstr(o['subtitle']),
+                  'code': dstr(o['code']),
+                  'venue': dstr(o['venueLabel']),
+                  'venueId': dstr(o['venue']),
+                  'date': dstr(o['dateLabel']),
+                  'image': dstr(o['image']),
+                  'tag': dstr(o['tag']),
+                })
+            .toList();
+        if (offerIndex.value >= _offers.length) offerIndex.value = 0;
+      });
+    } catch (_) {
+      // The venue request reports connectivity problems; keep this quiet.
+    }
+  }
+
+  Future<void> _loadVenues() async {
+    try {
+      final results = await Future.wait([
+        Api.venues(sort: 'trending', limit: 10),
+        Api.venues(sort: 'distance', limit: 20),
+      ]);
+      if (!mounted) return;
+      final trending = results[0];
+      final near = results[1];
+      for (final v in [...trending, ...near]) {
+        _raw[dstr(v['id'])] = v;
+      }
+      setState(() {
+        _trending = trending
+            .map((v) => <String, String>{
+                  'id': dstr(v['id']),
+                  'name': dstr(v['name']),
+                  'sub': dstr(v['location']),
+                  'image': dstr(v['image']),
+                  'rating': dstr(v['rating'], '-'),
+                  'going': dstr(v['going']),
+                })
+            .toList();
+        _near = near.map((v) {
+          final dist = dstr(v['distance']);
+          final loc = dstr(v['location']);
+          return <String, String>{
+            'id': dstr(v['id']),
+            'name': dstr(v['name']),
+            'sub': dist.isEmpty ? loc : '$loc · $dist',
+            'image': dstr(v['image']),
+            'price': _money(v['priceForTwo']).isNotEmpty
+                ? _money(v['priceForTwo'])
+                : dstr(v['price']),
+            'rating': dstr(v['rating'], '-'),
+            'status': dstr(v['status']),
+            'slots': dstr(v['slots']),
+          };
+        }).toList();
+        savedNearby
+          ..clear()
+          ..addAll([
+            for (int i = 0; i < near.length; i++)
+              if (near[i]['wishlisted'] == true) i
+          ]);
+      });
+    } catch (e) {
+      if (mounted) Get.snackbar('Venues', apiErr(e));
+    }
+  }
+
+  Future<void> _toggleNearSaved(int i) async {
+    if (i >= _near.length) return;
+    final id = _near[i]['id'] ?? '';
+    if (id.isEmpty) return;
+    final was = savedNearby.contains(i);
+    if (was) {
+      savedNearby.remove(i);
+    } else {
+      savedNearby.add(i);
+    }
+    try {
+      final res = await Api.toggleWishlist('venue', id);
+      if (!mounted) return;
+      if (res['wishlisted'] == true) {
+        savedNearby.add(i);
+      } else {
+        savedNearby.remove(i);
+      }
+      _raw[id]?['wishlisted'] = res['wishlisted'] == true;
+    } catch (e) {
+      if (!mounted) return;
+      if (was) {
+        savedNearby.add(i);
+      } else {
+        savedNearby.remove(i);
+      }
+      Get.snackbar('Wishlist', apiErr(e));
+    }
+  }
+
+  Widget _loadingBlock() => _loading
+      ? const SizedBox(
+          height: 120,
+          child: Center(
+            child: CircularProgressIndicator(
+              color: Colors.white,
+              strokeWidth: 2,
+            ),
+          ),
+        )
+      : const SizedBox.shrink();
+
   @override
   void initState() {
     super.initState();
+    _loadAll();
     controller = Get.isRegistered<VideoController>()
         ? Get.find<VideoController>()
         : Get.put(VideoController());
@@ -77,7 +234,10 @@ class _HomePageState extends State<HomePage>
   void didPushNext() => controller.pauseVideo();
 
   @override
-  void didPopNext() => controller.initializePlayer();
+  void didPopNext() {
+    controller.initializePlayer();
+    _loadVenues();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -101,26 +261,29 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _openVenueFromMap(Map<String, String> v, String tag) async {
+    final raw = _raw[v['id'] ?? ''];
+    if (raw == null) return;
     controller.pauseVideo();
-    await Get.to(
-      () => VenueDataPage(
-        venueName: v['name'],
-        tag: tag,
-        location: v['sub'],
-        rating: v['rating'] ?? '4.8',
-        price: v['price'] ?? '₹3,000 for two',
-        type: 'Club & Lounge',
-        description:
-            '${v['name']} — one of the most talked-about nights in the city right now. '
-            'Expect a full floor, resident DJs and a queue worth skipping.',
-        images: [v['image']!],
-        videoUrl: ClubData.clips.first,
-        distance: v['sub'] ?? '2.4 km',
-        timing: 'Open today • 8:00 PM - 3:00 AM',
-        isFavorite: false,
-        onFavoriteToggle: (_) {},
-      ),
-      transition: Transition.fadeIn,
+    await openVenuePage(raw, tag: tag);
+    if (mounted) controller.initializePlayer();
+  }
+
+  Future<void> _openOffer(Map<String, String> o) async {
+    final id = o['venueId'] ?? '';
+    if (id.isEmpty) {
+      // Offer applies to every partner venue — send them to the venue deck.
+      _goToTab(1, const ExplorePage());
+      return;
+    }
+    controller.pauseVideo();
+    await openVenuePage(
+      {
+        'id': id,
+        'name': o['title'],
+        'location': o['venue'],
+        'image': o['image'],
+      },
+      tag: 'EXCLUSIVE OFFER',
     );
     if (mounted) controller.initializePlayer();
   }
@@ -145,9 +308,7 @@ class _HomePageState extends State<HomePage>
             child: RefreshIndicator(
               color: Colors.black,
               backgroundColor: AppTheme.gold,
-              onRefresh: () async {
-                await Future.delayed(const Duration(seconds: 1));
-              },
+              onRefresh: _loadAll,
               child: NotificationListener<UserScrollNotification>(
                 onNotification: (notification) {
                   final ScrollDirection direction = notification.direction;
@@ -172,8 +333,10 @@ class _HomePageState extends State<HomePage>
                       const SizedBox(height: 20),
                       _clubPassCard(),
                       const SizedBox(height: 26),
-                      const LiveTicker(messages: ClubData.tickerMessages)
-                          .entrance(index: 4),
+                      LiveTicker(
+                        key: ValueKey(_ticker.join('|')),
+                        messages: _ticker,
+                      ).entrance(index: 4),
                       const SizedBox(height: 22),
                       _offersBanner(),
                       const SizedBox(height: 26),
@@ -216,9 +379,10 @@ class _HomePageState extends State<HomePage>
                 shape: BoxShape.circle,
                 gradient: AppTheme.goldGradient,
               ),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 22,
-                backgroundImage: AssetImage('assets/home/advaith.jpg'),
+                backgroundImage: appImageProvider(
+                    dstr(Session.user?['avatar'], 'assets/home/advaith.jpg')),
               ),
             ),
           ),
@@ -227,9 +391,9 @@ class _HomePageState extends State<HomePage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Hello Advaith!',
-                  style: TextStyle(
+                Text(
+                  'Hello $_firstName!',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -429,10 +593,11 @@ class _HomePageState extends State<HomePage>
   // 4 · Offers banner
   // ------------------------------------------------------------------
   Widget _offersBanner() {
+    if (_offers.isEmpty) return _loadingBlock();
     return Column(
       children: [
         CarouselSlider.builder(
-          itemCount: ClubData.offers.length,
+          itemCount: _offers.length,
           options: CarouselOptions(
             height: Get.width * 0.92,
             viewportFraction: 0.86,
@@ -444,18 +609,10 @@ class _HomePageState extends State<HomePage>
             onPageChanged: (i, _) => offerIndex.value = i,
           ),
           itemBuilder: (context, i, _) {
-            final o = ClubData.offers[i];
+            final o = _offers[i];
             return TapScale(
               scaleTo: 0.98,
-              onTap: () => _openVenueFromMap(
-                {
-                  'name': o['title']!,
-                  'sub': o['venue']!,
-                  'image': o['image']!,
-                  'rating': '4.8',
-                },
-                'EXCLUSIVE OFFER',
-              ),
+              onTap: () => _openOffer(o),
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
@@ -474,8 +631,8 @@ class _HomePageState extends State<HomePage>
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.asset(
-                        o['image']!,
+                      AppImage(
+                        o['image'],
                         fit: BoxFit.cover,
                         alignment: Alignment.topCenter,
                       ),
@@ -635,7 +792,7 @@ class _HomePageState extends State<HomePage>
         Obx(
           () => Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(ClubData.offers.length, (i) {
+            children: List.generate(_offers.length, (i) {
               final on = i == offerIndex.value;
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 280),
@@ -658,6 +815,7 @@ class _HomePageState extends State<HomePage>
   // 5 · Trending Tonight
   // ------------------------------------------------------------------
   Widget _trendingSection() {
+    if (_trending.isEmpty) return _loadingBlock();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -673,10 +831,10 @@ class _HomePageState extends State<HomePage>
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: ClubData.trending.length,
+            itemCount: _trending.length,
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (context, i) {
-              final t = ClubData.trending[i];
+              final t = _trending[i];
               return TapScale(
                 onTap: () => _openVenueFromMap(t, 'TRENDING TONIGHT'),
                 child: SizedBox(
@@ -686,8 +844,8 @@ class _HomePageState extends State<HomePage>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.asset(
-                          t['image']!,
+                        AppImage(
+                          t['image'],
                           fit: BoxFit.cover,
                           alignment: Alignment.topCenter,
                         ),
@@ -1121,6 +1279,7 @@ class _HomePageState extends State<HomePage>
   // 7 · Near You
   // ------------------------------------------------------------------
   Widget _nearYouSection() {
+    if (_near.isEmpty) return _loadingBlock();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1131,8 +1290,8 @@ class _HomePageState extends State<HomePage>
           onAction: () => _goToTab(1, const ExplorePage()),
         ),
         const SizedBox(height: 14),
-        ...List.generate(ClubData.nearYou.length, (i) {
-          final n = ClubData.nearYou[i];
+        ...List.generate(_near.length, (i) {
+          final n = _near[i];
           final urgent = n['status'] == 'FILLING FAST';
 
           return Padding(
@@ -1176,8 +1335,8 @@ class _HomePageState extends State<HomePage>
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(16),
-                          child: Image.asset(
-                            n['image']!,
+                          child: AppImage(
+                            n['image'],
                             width: 78,
                             height: 88,
                             fit: BoxFit.cover,
@@ -1237,13 +1396,7 @@ class _HomePageState extends State<HomePage>
                               ),
                               Obx(
                                 () => TapScale(
-                                  onTap: () {
-                                    if (savedNearby.contains(i)) {
-                                      savedNearby.remove(i);
-                                    } else {
-                                      savedNearby.add(i);
-                                    }
-                                  },
+                                  onTap: () => _toggleNearSaved(i),
                                   child: AnimatedSwitcher(
                                     duration:
                                         const Duration(milliseconds: 240),

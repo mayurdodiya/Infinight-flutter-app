@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 
 class NewPostPage extends StatefulWidget {
@@ -23,35 +26,84 @@ class _NewPostPageState extends State<NewPostPage> {
   List<XFile> _mediaList = [];
 
   Map<String, dynamic>? _selectedVenue;
-  final List<Map<String, dynamic>> _venues = [
-    {
-      "venueName": "Juliet",
-      "location": "1 MG Mall, MG Road",
-      "images": ["assets/newVenueImages/juliet.jpg"],
-    },
-    {
-      "venueName": "Pangeo",
-      "location": "Forum Rex Walk, Brigade Road",
-      "images": ["assets/newVenueImages/pangeo.jpg"],
-    },
-    {
-      "venueName": "Bastian Garden City",
-      "location": "St Mark's Road, Ashok Nagar",
-      "images": ["assets/newVenueImages/Bastian-Garden-City.jpg"],
-    },
-    {
-      "venueName": "Cavore by Sourberry",
-      "location": "Field Marshal Cariappa Road",
-      "images": ["assets/newVenueImages/Cavore.jpg"],
-    },
-    {
-      "venueName": "Sunburn Union",
-      "location": "Mantri Avenue, Koramangala",
-      "images": ["assets/newVenueImages/Sunburn-Union.jpg"],
+  List<Map<String, dynamic>> _venues = [];
+  bool _posting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVenues();
+  }
+
+  Future<void> _loadVenues() async {
+    try {
+      final rows = await Api.venues(limit: 100);
+      if (!mounted) return;
+      setState(() {
+        _venues = rows.map((v) {
+          final images = (v['images'] as List? ?? v['imageUrls'] as List? ?? const [])
+              .map((e) => e.toString())
+              .toList();
+          return <String, dynamic>{
+            "id": (v['id'] ?? v['_id'] ?? '').toString(),
+            "venueName": (v['name'] ?? '').toString(),
+            "location": (v['location'] ?? v['address'] ?? '').toString(),
+            "images": images,
+          };
+        }).toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      showApiError(e, 'Could not load venues');
     }
-  ];
+  }
+
+  bool _isVideoPath(String path) {
+    final p = path.toLowerCase();
+    return p.endsWith('.mp4') || p.endsWith('.mov') || p.endsWith('.m4v') || p.endsWith('.avi') || p.endsWith('.mkv') || p.endsWith('.webm');
+  }
+
+  Future<void> _submitPost() async {
+    if (_posting) return;
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _posting = true;
+    });
+    try {
+      final media = <Map<String, dynamic>>[];
+      for (final file in _mediaList) {
+        final url = await Api.uploadMedia(file.path);
+        media.add({'type': _isVideoPath(file.path) ? 'video' : 'image', 'url': url});
+      }
+      final venueId = _selectedVenue == null ? null : _selectedVenue!['id']?.toString();
+      await Api.createPost(
+        description: _captionController.text.trim(),
+        captionHighlight: '',
+        media: media,
+        venueId: (venueId == null || venueId.isEmpty) ? null : venueId,
+      );
+      if (!mounted) return;
+      Get.back();
+      Get.snackbar(
+        'Posted',
+        'Your post is live',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Colors.black87,
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(10),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _posting = false;
+      });
+      showApiError(e, 'Could not publish post');
+    }
+  }
 
   Widget _buildVenueCard(Map<String, dynamic> venue) {
+    final images = venue['images'] as List? ?? const [];
+    final String? cover = images.isNotEmpty ? images.first.toString() : null;
     return Row(
       children: [
         Container(
@@ -61,7 +113,7 @@ class _NewPostPageState extends State<NewPostPage> {
             color: Colors.white.withOpacity(0.1),
             borderRadius: BorderRadius.circular(10),
             image: DecorationImage(
-              image: AssetImage(venue['images'][0]),
+              image: appImageProvider(cover),
               fit: BoxFit.cover,
             ),
           ),
@@ -507,12 +559,7 @@ class _NewPostPageState extends State<NewPostPage> {
                 ),
                 SizedBox(height: Get.width/20,),
                 TapScale(
-                  onTap: () {
-                    if (_formKey.currentState!.validate()) {
-                      // Submit action here
-                      Get.back();
-                    }
-                  },
+                  onTap: _submitPost,
                   child: Container(
                     width: double.infinity,
                     height: Get.width/9,
@@ -528,14 +575,20 @@ class _NewPostPageState extends State<NewPostPage> {
                       borderRadius: BorderRadius.circular(30),
                     ),
                     alignment: Alignment.center,
-                    child: const Text(
-                      'PUBLISH POST',
-                      style: TextStyle(
-                        color: Colors.black87,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    child: _posting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(color: Colors.black87, strokeWidth: 2),
+                          )
+                        : const Text(
+                            'PUBLISH POST',
+                            style: TextStyle(
+                              color: Colors.black87,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                   ),
                 ).entrance(index: 3),
               ],

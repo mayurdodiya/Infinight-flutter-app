@@ -3,7 +3,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:login/Utils/motion.dart';
-import 'package:login/SocialScreens/user_profile_data.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/club_data.dart';
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -14,93 +16,46 @@ class EventsPage extends StatefulWidget {
 
 class _EventsPageState extends State<EventsPage> {
 
-final List<Map<String, dynamic>> clubData = [
-    {
-      "name": "Juliet",
-      "category": "Night Club",
-      "location": "1 MG Mall, MG Road",
-      "rating": "4.5",
-      "reviews": "2.4K Reviews",
-      "distance": "1.2 km",
-      "music": "Afro House • Commercial • Hip Hop",
-      "timing": "8:00 PM - 3:30 AM",
-      "status": "Open",
-      "price": "₹3,000 onwards",
-      "age": "21+",
-      "offer": "Free Entry Before 10 PM",
-      "address": "1 MG Mall, Trinity Circle, MG Road",
-      "date": "SAT, 10 OCT",
-      "image": "assets/newVenueImages/juliet.jpg",
-    },
-    {
-      "name": "Pangeo",
-      "category": "Global Dining",
-      "location": "Forum Rex Walk, Brigade Road",
-      "rating": "4.2",
-      "reviews": "1.1K Reviews",
-      "distance": "1.8 km",
-      "music": "Global • House • Jazz",
-      "timing": "12:00 PM - 12:30 AM",
-      "status": "Open",
-      "price": "₹4,000 onwards",
-      "age": "25+",
-      "offer": "Complimentary Valet Parking",
-      "address": "Forum Rex Walk, Brigade Road",
-      "date": "FRI, 09 OCT",
-      "image": "assets/newVenueImages/pangeo.jpg",
-    },
-    {
-      "name": "Bastian Garden City",
-      "category": "Restaurant & Bar",
-      "location": "St Mark's Road, Ashok Nagar",
-      "rating": "4.4",
-      "reviews": "1.8K Reviews",
-      "distance": "2.0 km",
-      "music": "Afro House • Funk • Soul",
-      "timing": "12:00 PM - 1:00 AM",
-      "status": "Open",
-      "price": "₹3,000 onwards",
-      "age": "21+",
-      "offer": "Happy Hours 4 PM - 7 PM",
-      "address": "St Mark's Road, Ashok Nagar",
-      "date": "SUN, 11 OCT",
-      "image": "assets/newVenueImages/Bastian-Garden-City.jpg",
-    },
-    {
-      "name": "Cavore by Sourberry",
-      "category": "Rooftop Lounge",
-      "location": "Field Marshal Cariappa Road",
-      "rating": "4.6",
-      "reviews": "940 Reviews",
-      "distance": "2.3 km",
-      "music": "House • Disco • Commercial",
-      "timing": "12:00 PM - 1:00 AM",
-      "status": "Open",
-      "price": "₹5,500 onwards",
-      "age": "25+",
-      "offer": "Closed On Mondays",
-      "address": "Field Marshal Cariappa Road, Ashok Nagar",
-      "date": "SAT, 10 OCT",
-      "image": "assets/newVenueImages/Cavore.jpg",
-    },
-    {
-      "name": "Sunburn Union",
-      "category": "Rooftop Bar",
-      "location": "Mantri Avenue, Koramangala",
-      "rating": "4.3",
-      "reviews": "3.2K Reviews",
-      "distance": "4.6 km",
-      "music": "Bollywood • Punjabi • House",
-      "timing": "4:00 PM - 2:00 AM",
-      "status": "Open",
-      "price": "₹3,500 onwards",
-      "age": "21+",
-      "offer": "Buy 2 Get 1 on Drinks",
-      "address": "Mantri Avenue, Koramangala",
-      "date": "FRI, 09 OCT",
-      "image": "assets/newVenueImages/Sunburn-Union.jpg",
-    },
-  ];
+  /// Venues from the backend (replaces the old hard-coded list).
+  List<Map<String, dynamic>> clubData = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final rows = await Api.venues();
+      if (!mounted) return;
+      setState(() {
+        clubData = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      Get.snackbar('Venues', apiErr(e));
+    }
+  }
+
+  Future<void> _toggleSaved(int index) async {
+    final item = clubData[index];
+    final was = item['wishlisted'] == true;
+    setState(() => item['wishlisted'] = !was);
+    try {
+      final res = await Api.toggleWishlist('venue', dstr(item['id']));
+      if (!mounted) return;
+      setState(() => item['wishlisted'] = res['wishlisted'] == true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => item['wishlisted'] = was);
+      Get.snackbar('Venues', apiErr(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return  Container(
@@ -149,7 +104,11 @@ final List<Map<String, dynamic>> clubData = [
           child: Column(
             children: [
               Expanded(
-                child: ListView.builder(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                    : clubData.isEmpty
+                        ? const Center(child: Text("No venues yet", style: TextStyle(color: Colors.white54)))
+                        : ListView.builder(
                   itemCount: clubData.length,
                   itemBuilder: (context, index) {
                     return Container(
@@ -172,42 +131,21 @@ final List<Map<String, dynamic>> clubData = [
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: const BorderRadius.only(
-                                      topLeft: Radius.circular(10),
-                                      bottomLeft: Radius.circular(10),
-                                    ),
-                                    image: DecorationImage(
-                                      image: AssetImage(
-                                        clubData[index]["image"],
-                                      ),
-                                      fit: BoxFit.cover,
-                                    ),
+                                ClipRRect(
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(10),
+                                    bottomLeft: Radius.circular(10),
+                                  ),
+                                  child: AppImage(
+                                    dstr(clubData[index]["image"]),
+                                    fit: BoxFit.cover,
                                   ),
                                 ),
                                 Positioned(
                                   top: 8,
                                   right: 8,
                                   child: GestureDetector(
-                                    onTap: () {
-                                      setState(() {
-                                        final userProfile = mockUserProfiles["advaith.srivatsa"]!;
-                                        final eventName = clubData[index]["name"];
-                                        final isSaved = userProfile.savedEvents.any((e) => e["name"] == eventName);
-                                        
-                                        if (isSaved) {
-                                          userProfile.savedEvents.removeWhere((e) => e["name"] == eventName);
-                                        } else {
-                                          userProfile.savedEvents.add({
-                                            "name": eventName,
-                                            "location": clubData[index]["location"],
-                                            "image": clubData[index]["image"],
-                                            "date": clubData[index]["date"] ?? "Upcoming",
-                                          });
-                                        }
-                                      });
-                                    },
+                                    onTap: () => _toggleSaved(index),
                                     child: Container(
                                       padding: const EdgeInsets.all(4),
                                       decoration: BoxDecoration(
@@ -216,7 +154,7 @@ final List<Map<String, dynamic>> clubData = [
                                       ),
                                       child: Builder(
                                         builder: (context) {
-                                          final isSaved = mockUserProfiles["advaith.srivatsa"]!.savedEvents.any((e) => e["name"] == clubData[index]["name"]);
+                                          final isSaved = clubData[index]["wishlisted"] == true;
                                           return Icon(
                                             isSaved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                                             color: isSaved ? const Color(0xffFF3B30) : Colors.white,
@@ -254,7 +192,7 @@ final List<Map<String, dynamic>> clubData = [
 
                                       // NAME
                                       Text(
-                                        clubData[index]["name"],
+                                        dstr(clubData[index]["name"]),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -268,7 +206,7 @@ final List<Map<String, dynamic>> clubData = [
 
                                       // CATEGORY
                                       Text(
-                                        clubData[index]["category"],
+                                        dstr(clubData[index]["venueType"]),
                                         style: const TextStyle(
                                           color: Color(0xff75BBEF),
                                           fontSize: 10,
@@ -288,7 +226,7 @@ final List<Map<String, dynamic>> clubData = [
                                           const SizedBox(width: 4),
                                           Expanded(
                                             child: Text(
-                                              clubData[index]["location"],
+                                              dstr(clubData[index]["location"]),
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 color: Color(0xffB3B3B3),
@@ -315,7 +253,7 @@ final List<Map<String, dynamic>> clubData = [
                                               ),
                                               const SizedBox(width: 4),
                                               Text(
-                                                clubData[index]["rating"],
+                                                dstr(clubData[index]["rating"]),
                                                 style: const TextStyle(
                                                   color: Color(0xffB3B3B3),
                                                   fontSize: 10,
@@ -325,7 +263,7 @@ final List<Map<String, dynamic>> clubData = [
                                           ),
 
                                           Text(
-                                            clubData[index]["distance"],
+                                            dstr(clubData[index]["distance"]),
                                             style: const TextStyle(
                                               color: Color(0xffB3B3B3),
                                               fontSize: 10,

@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:login/VenueScreens/venue_video_viewer.dart';
 
@@ -108,11 +109,9 @@ class VenueGalleryPage extends StatelessWidget {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                Image.asset(
-                                  media["thumbnail"] ?? media["url"],
+                                AppImage(
+                                  (media["thumbnail"] ?? media["url"]) as String?,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) =>
-                                      Container(color: Colors.white10),
                                 ),
                                 Container(
                                   decoration: BoxDecoration(

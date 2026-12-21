@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:video_player/video_player.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
 
 /// Fullscreen Video Player Dialog with scrub bar, mute, and play/pause controls.
@@ -458,13 +459,9 @@ class _VenueFullscreenImageViewerState extends State<VenueFullscreenImageViewer>
                 minScale: 0.8,
                 maxScale: 4.0,
                 child: Center(
-                  child: Image.asset(
-                    media["url"],
+                  child: AppImage(
+                    media["url"] as String?,
                     fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => const Center(
-                      child: Icon(Icons.broken_image_rounded,
-                          color: Colors.white54, size: 50),
-                    ),
                   ),
                 ),
               );

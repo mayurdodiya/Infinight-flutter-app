@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Services/session.dart';
 import 'package:login/VenueScreens/venue_data_page.dart';
 
+import '../Utils/app_image.dart';
 import '../Utils/app_theme.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
@@ -23,6 +26,37 @@ class _ExplorePageState extends State<ExplorePage> {
   late final PageController _deck =
       PageController(viewportFraction: 0.82);
 
+  /// Venues served by the backend; filtered client-side by the search box.
+  final RxList<Map<String, dynamic>> _venues = <Map<String, dynamic>>[].obs;
+  bool _loading = true;
+  List<String> _ticker = AppConfigCache.ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVenues();
+    _loadConfig();
+  }
+
+  Future<void> _loadVenues() async {
+    try {
+      final rows = await Api.venues();
+      if (!mounted) return;
+      _venues.assignAll(rows);
+      setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      Get.snackbar('Venues', apiErr(e));
+    }
+  }
+
+  Future<void> _loadConfig() async {
+    await AppConfigCache.load();
+    if (!mounted) return;
+    setState(() => _ticker = AppConfigCache.ticker);
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -34,37 +68,15 @@ class _ExplorePageState extends State<ExplorePage> {
   List<Map<String, dynamic>> get _filtered {
     final q = searchQuery.value.trim().toLowerCase();
 
-    return ClubData.venues.where((v) {
+    return _venues.where((v) {
       if (q.isEmpty) return true;
-      return '${v['name']} ${v['location']} ${v['tagline']}'
+      return '${v['name']} ${v['location']} ${v['tagline']} ${v['address']}'
           .toLowerCase()
           .contains(q);
     }).toList();
   }
 
-  void _openVenue(Map<String, dynamic> v) {
-    // Venues with a real photo set pass the whole list so the detail-page
-    // gallery has something to page through; the rest fall back to one image.
-    final gallery = (v['images'] as List?)?.cast<String>() ?? const [];
-    Get.to(
-      () => VenueDataPage(
-        venueName: v['name'] as String,
-        tag: 'PREMIUM VENUE',
-        location: v['location'] as String,
-        rating: v['rating'] as String,
-        price: v['price'] as String,
-        type: v['tagline'] as String,
-        description: v['description'] as String,
-        images: gallery.isEmpty ? [v['image'] as String] : gallery,
-        videoUrl: v['video'] as String,
-        distance: v['distance'] as String,
-        timing: 'Open today • 8:00 PM - 3:00 AM',
-        isFavorite: false,
-        onFavoriteToggle: (_) {},
-      ),
-      transition: Transition.fadeIn,
-    );
-  }
+  void _openVenue(Map<String, dynamic> v) => openVenuePage(v);
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +109,10 @@ class _ExplorePageState extends State<ExplorePage> {
                   _headline(),
                   _searchField(),
                   const SizedBox(height: 18),
-                  const LiveTicker(messages: ClubData.tickerMessages),
+                  LiveTicker(
+                    key: ValueKey(_ticker.join('|')),
+                    messages: _ticker,
+                  ),
                   const SizedBox(height: 4),
                   _deckArea(),
                 ],
@@ -126,16 +141,19 @@ class _ExplorePageState extends State<ExplorePage> {
                 shape: BoxShape.circle,
                 gradient: AppTheme.goldGradient,
               ),
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 20,
-                backgroundImage: AssetImage('assets/home/advaith.jpg'),
+                backgroundImage: appImageProvider(
+                    dstr(Session.user?['avatar'], 'assets/home/advaith.jpg')),
               ),
             ),
             const SizedBox(width: 12),
-            const Expanded(
+            Expanded(
               child: Text(
-                'Advaith Srivatsa',
-                style: TextStyle(
+                dstr(Session.user?['name'], 'Guest'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -265,6 +283,15 @@ class _ExplorePageState extends State<ExplorePage> {
     return Obx(() {
       final data = _filtered;
 
+      if (_loading && data.isEmpty) {
+        return SizedBox(
+          height: deckHeight,
+          child: const Center(
+            child: CircularProgressIndicator(color: Colors.white),
+          ),
+        );
+      }
+
       if (data.isEmpty) {
         return SizedBox(height: deckHeight, child: _emptyState());
       }
@@ -343,8 +370,8 @@ class _ExplorePageState extends State<ExplorePage> {
             children: [
               // Source art is 9:16 with the event title at the top;
               // anchor the crop to the top so the headline survives.
-              Image.asset(
-                v['image'] as String,
+              AppImage(
+                dstr(v['image']),
                 fit: BoxFit.cover,
                 alignment: Alignment.topCenter,
               ),
@@ -373,7 +400,7 @@ class _ExplorePageState extends State<ExplorePage> {
                           color: AppTheme.gold, size: 14),
                       const SizedBox(width: 4),
                       Text(
-                        v['rating'] as String,
+                        dstr(v['rating']),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
@@ -398,7 +425,7 @@ class _ExplorePageState extends State<ExplorePage> {
                     border: Border.all(color: Colors.white.withOpacity(0.22)),
                   ),
                   child: Text(
-                    v['distance'] as String,
+                    dstr(v['distance'], dstr(v['status'])),
                     style: const TextStyle(color: Colors.white, fontSize: 11),
                   ),
                 ),
@@ -418,7 +445,7 @@ class _ExplorePageState extends State<ExplorePage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            v['name'] as String,
+                            dstr(v['name']),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -430,7 +457,7 @@ class _ExplorePageState extends State<ExplorePage> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            v['tagline'] as String,
+                            dstr(v['tagline']),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+import '../Services/api.dart';
+import '../Utils/app_image.dart';
+import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
 
 class OfferPage extends StatefulWidget {
   final String? venueName;
-  const OfferPage({super.key, this.venueName});
+  final String? venueId;
+  const OfferPage({super.key, this.venueName, this.venueId});
 
   @override
   State<OfferPage> createState() => _OfferPageState();
@@ -25,29 +29,56 @@ class _OfferPageState extends State<OfferPage> {
   final TextEditingController contactController = TextEditingController();
   final TextEditingController requirementsController = TextEditingController();
 
-  final List<Map<String, String>> offerData = [
+  /// Offer packages (Corporate / Group / Birthday ...) served by the backend.
+  List<Map<String, String>> offerData = [
     {
-      "tabTitle": "Corporate",
-      "cardTitle": "Team offsites & client dinners",
-      "cardSubtitle":
-          "Semi-private mezzanine for 20–60 guests, curated set menus, AV & projector included.",
-      "image": "assets/offer/offer1.jpeg",
-    },
-    {
-      "tabTitle": "Group",
-      "cardTitle": "Group celebrations & VIP tables",
-      "cardSubtitle":
-          "Exclusive group deals for 10+ guests with custom beverage packages and dedicated VIP service.",
-      "image": "assets/offer/offer2.jpeg",
-    },
-    {
-      "tabTitle": "Birthday",
-      "cardTitle": "Birthday bashes & custom cakes",
-      "cardSubtitle":
-          "Celebrate your special day with a complimentary cake and decorations for groups of 8+.",
-      "image": "assets/offer/offer3.jpeg",
+      "tabTitle": "Offers",
+      "cardTitle": "Loading offers…",
+      "cardSubtitle": "",
+      "image": "",
     },
   ];
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPackages();
+  }
+
+  Future<void> _loadPackages() async {
+    try {
+      final rows = await Api.offerPackages(venueId: widget.venueId);
+      if (!mounted) return;
+      if (rows.isEmpty) {
+        setState(() {
+          offerData = [
+            {
+              "tabTitle": "Offers",
+              "cardTitle": "No offers right now",
+              "cardSubtitle": "Send us an enquiry and our team will tailor a package for you.",
+              "image": "",
+            },
+          ];
+        });
+        return;
+      }
+      setState(() {
+        offerData = rows
+            .map((r) => <String, String>{
+                  "tabTitle": dstr(r['tabTitle'], 'Offer'),
+                  "cardTitle": dstr(r['cardTitle']),
+                  "cardSubtitle": dstr(r['cardSubtitle']),
+                  "image": dstr(r['image']),
+                })
+            .toList();
+        currentIndex.value = 0;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      Get.snackbar('Offers', apiErr(e));
+    }
+  }
 
   @override
   void dispose() {
@@ -89,8 +120,31 @@ class _OfferPageState extends State<OfferPage> {
     }
   }
 
-  void _submitEnquiry() {
+  Future<void> _submitEnquiry() async {
+    if (_submitting) return;
     if (enquiryKey.currentState?.validate() ?? false) {
+      setState(() => _submitting = true);
+      try {
+        final idx = currentIndex.value < offerData.length ? currentIndex.value : 0;
+        await Api.submitEnquiry({
+          'name': nameController.text.trim(),
+          'guests': guestsController.text.trim(),
+          'date': dateController.text.trim(),
+          'contact': contactController.text.trim(),
+          'requirements': requirementsController.text.trim(),
+          'offerType': offerData[idx]["tabTitle"],
+          if (widget.venueId != null && widget.venueId!.isNotEmpty) 'venueId': widget.venueId,
+          if (widget.venueName != null) 'venueName': widget.venueName,
+        });
+      } catch (e) {
+        if (mounted) {
+          setState(() => _submitting = false);
+          Get.snackbar('Enquiry', apiErr(e));
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _submitting = false);
       showDialog(
         context: context,
         builder: (ctx) => BackdropFilter(
@@ -175,7 +229,7 @@ class _OfferPageState extends State<OfferPage> {
                       children: [
                         _summaryRow(
                           "Offer Type",
-                          offerData[currentIndex.value]["tabTitle"]!,
+                          offerData[currentIndex.value < offerData.length ? currentIndex.value : 0]["tabTitle"]!,
                         ),
                         const SizedBox(height: 6),
                         _summaryRow(
@@ -459,8 +513,8 @@ class _OfferPageState extends State<OfferPage> {
                       child: InteractiveViewer(
                         child: Hero(
                           tag: offer["image"]!,
-                          child: Image.asset(
-                            offer["image"]!,
+                          child: AppImage(
+                            offer["image"],
                             fit: BoxFit.contain,
                           ),
                         ),
@@ -472,21 +526,11 @@ class _OfferPageState extends State<OfferPage> {
               },
               child: Hero(
                 tag: offer["image"]!,
-                child: Image.asset(
-                  offer["image"]!,
+                child: AppImage(
+                  offer["image"],
                   width: double.infinity,
                   height: 185,
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    height: 185,
-                    color: Colors.white10,
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.restaurant_rounded,
-                      color: Colors.white30,
-                      size: 40,
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -704,15 +748,24 @@ class _OfferPageState extends State<OfferPage> {
                       ],
                     ),
                     alignment: Alignment.center,
-                    child: const Text(
-                      'Submit enquiry',
-                      style: TextStyle(
-                        color: Colors.black87,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
+                    child: _submitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black87,
+                            ),
+                          )
+                        : const Text(
+                            'Submit enquiry',
+                            style: TextStyle(
+                              color: Colors.black87,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
                   ),
                 ),
               ],

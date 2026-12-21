@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import '../HomeScreens/profile_page.dart';
-import '../SocialScreens/user_profile_data.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
+import 'app_image.dart';
 import 'motion.dart';
 
 class LikeUserItem {
+  final String id;
+  final bool isSelf;
   final String username;
   final String fullName;
   final String userAvatar;
@@ -13,6 +16,8 @@ class LikeUserItem {
   bool isFollowing;
 
   LikeUserItem({
+    this.id = '',
+    this.isSelf = false,
     required this.username,
     required this.fullName,
     required this.userAvatar,
@@ -25,11 +30,13 @@ class LikeUserItem {
 class LikesBottomSheet extends StatefulWidget {
   final int? likesCount;
   final String? postOwnerUsername;
+  final String? postId;
 
   const LikesBottomSheet({
     super.key,
     this.likesCount,
     this.postOwnerUsername,
+    this.postId,
   });
 
   @override
@@ -42,112 +49,47 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
 
   late List<LikeUserItem> _allUsers;
   late List<LikeUserItem> _filteredUsers;
+  bool _loading = false;
+
+  Future<void> _loadLikes() async {
+    final postId = widget.postId;
+    if (postId == null || postId.isEmpty) return;
+    _loading = true;
+    try {
+      final rows = await Api.likes(postId);
+      if (!mounted) return;
+      final items = rows.map((u) {
+        final name = (u['name'] ?? u['fullName'] ?? '').toString();
+        return LikeUserItem(
+          id: (u['id'] ?? '').toString(),
+          isSelf: u['isSelf'] == true,
+          username: (u['username'] ?? '').toString(),
+          fullName: name,
+          userAvatar: (u['avatar'] ?? u['userAvatar'] ?? '').toString(),
+          userType: (u['userType'] ?? '').toString(),
+          isVerified: true,
+          isFollowing: u['isFollowing'] == true,
+        );
+      }).toList();
+      setState(() {
+        _allUsers = items;
+        _loading = false;
+      });
+      _onSearchChanged();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      showApiError(e);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _searchController.addListener(_onSearchChanged);
 
-    // Initial mock list of users who liked the post
-    _allUsers = [
-      LikeUserItem(
-        username: "aarav.mehta",
-        fullName: "Aarav Mehta",
-        userAvatar: "assets/feed/feed1.jpg",
-        userType: "Platinum Member 👑",
-        isVerified: true,
-        isFollowing: true,
-      ),
-      LikeUserItem(
-        username: "isha.kapoor",
-        fullName: "Isha Kapoor",
-        userAvatar: "assets/feed/feed2.jpg",
-        userType: "Titanium Member 💎",
-        isVerified: true,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "vikram.s",
-        fullName: "Vikram Singhania",
-        userAvatar: "assets/feed/feed3.jpg",
-        userType: "Founding Member 🏛️",
-        isVerified: true,
-        isFollowing: true,
-      ),
-      LikeUserItem(
-        username: "rohan.dj",
-        fullName: "Rohan Varma",
-        userAvatar: "assets/feed/feed2.jpg",
-        userType: "Platinum Member 🎧",
-        isVerified: true,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "maya.singh",
-        fullName: "Maya Singh",
-        userAvatar: "assets/feed/feed1.jpg",
-        userType: "Gold Member 🥇",
-        isVerified: false,
-        isFollowing: true,
-      ),
-      LikeUserItem(
-        username: "simran.k",
-        fullName: "Simran Kaur",
-        userAvatar: "assets/feed/feed3.jpg",
-        userType: "Silver Member ⭐",
-        isVerified: false,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "karan_beats",
-        fullName: "Karan Beats",
-        userAvatar: "assets/feed/feed1.jpg",
-        userType: "Founding Member 🎚️",
-        isVerified: true,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "ananya_sharma",
-        fullName: "Ananya Sharma",
-        userAvatar: "assets/explore/club5.jpg",
-        userType: "VIP Member ✨",
-        isVerified: false,
-        isFollowing: true,
-      ),
-      LikeUserItem(
-        username: "kabir_roy",
-        fullName: "Kabir Roy",
-        userAvatar: "assets/feed/feed2.jpg",
-        userType: "Platinum Member 👑",
-        isVerified: false,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "priya_p",
-        fullName: "Priya Patel",
-        userAvatar: "assets/feed/feed1.jpg",
-        userType: "Gold Member 🏆",
-        isVerified: false,
-        isFollowing: true,
-      ),
-      LikeUserItem(
-        username: "dev_rathee",
-        fullName: "Dev Rathee",
-        userAvatar: "assets/feed/feed3.jpg",
-        userType: "Silver Member",
-        isVerified: false,
-        isFollowing: false,
-      ),
-      LikeUserItem(
-        username: "rhea_sen",
-        fullName: "Rhea Sen",
-        userAvatar: "assets/explore/club8.jpg",
-        userType: "VIP Member 🍸",
-        isVerified: true,
-        isFollowing: false,
-      ),
-    ];
-
+    _allUsers = [];
+    _loadLikes();
     _filteredUsers = List.from(_allUsers);
   }
 
@@ -174,23 +116,34 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
     return count.toString();
   }
 
-  void _toggleFollow(LikeUserItem user) {
+  Future<void> _toggleFollow(LikeUserItem user) async {
+    if (user.isSelf) return;
+    final previous = user.isFollowing;
     setState(() {
-      user.isFollowing = !user.isFollowing;
+      user.isFollowing = !previous;
     });
+    if (user.id.isEmpty) return;
+    try {
+      final res = await Api.toggleFollow(user.id);
+      if (!mounted) return;
+      if (res['following'] is bool) {
+        setState(() {
+          user.isFollowing = res['following'] as bool;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        user.isFollowing = previous;
+      });
+      showApiError(e);
+    }
   }
 
-  void _openUserProfile(String username) {
+  void _openUserProfile(LikeUserItem user) {
     // Dismiss bottom sheet and navigate to user profile
     Navigator.of(context).pop();
-    Get.to(
-      () => ProfilePage(
-        userProfile: getUserProfile(username),
-        isCurrentUser: false,
-        showBackButton: true,
-      ),
-      transition: Transition.rightToLeftWithFade,
-    );
+    openUserProfile(userId: user.id, username: user.username);
   }
 
   @override
@@ -305,7 +258,9 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
 
           // User List
           Expanded(
-            child: _filteredUsers.isEmpty
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                : _filteredUsers.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -340,7 +295,7 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
         children: [
           // Avatar with subtle ring
           TapScale(
-            onTap: () => _openUserProfile(user.username),
+            onTap: () => _openUserProfile(user),
             child: Container(
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
@@ -356,7 +311,8 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
               ),
               child: CircleAvatar(
                 radius: 22,
-                backgroundImage: AssetImage(user.userAvatar),
+                backgroundColor: Colors.white12,
+                backgroundImage: appImageProvider(user.userAvatar),
               ),
             ),
           ),
@@ -365,7 +321,7 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
           // User Details Column
           Expanded(
             child: TapScale(
-              onTap: () => _openUserProfile(user.username),
+              onTap: () => _openUserProfile(user),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -408,6 +364,7 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
           ),
 
           // Follow / Following Action Button
+          if (!user.isSelf)
           TapScale(
             onTap: () => _toggleFollow(user),
             child: AnimatedContainer(

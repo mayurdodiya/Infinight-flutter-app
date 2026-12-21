@@ -1,5 +1,7 @@
 import 'package:get/get.dart';
 import '../Models/notification_model.dart';
+import '../Services/api.dart';
+import '../Services/session.dart';
 
 class NotificationController extends GetxController {
   final notifications = <NotificationModel>[].obs;
@@ -15,37 +17,23 @@ class NotificationController extends GetxController {
   }
 
   Future<void> getNotifications() async {
+    if (!Session.isLoggedIn) {
+      notifications.clear();
+      return;
+    }
     isLoading.value = true;
     hasError.value = false;
 
     try {
-      // Simulating API call
-      await Future.delayed(const Duration(seconds: 1));
-
-      // Mock Data
-      notifications.assignAll([
-        NotificationModel(
-          id: 1,
-          title: "New Follower",
-          message: "Aria Vex started following you.",
-          isRead: false,
-          createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
-        ),
-        NotificationModel(
-          id: 2,
-          title: "Booking Confirmed",
-          message: "Your table at Nebulla Nights is confirmed for tonight.",
-          isRead: false,
-          createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-        ),
-        NotificationModel(
-          id: 3,
-          title: "Event Update",
-          message: "DJ Ayesha goes live at Sunburn Union in 30 minutes!",
-          isRead: true,
-          createdAt: DateTime.now().subtract(const Duration(days: 1)),
-        ),
-      ]);
+      final res = await Api.notifications();
+      final data = res['data'];
+      final list = <NotificationModel>[];
+      if (data is List) {
+        for (final e in data) {
+          if (e is Map) list.add(NotificationModel.fromJson(Map<String, dynamic>.from(e)));
+        }
+      }
+      notifications.assignAll(list);
     } catch (e) {
       hasError.value = true;
     } finally {
@@ -53,26 +41,27 @@ class NotificationController extends GetxController {
     }
   }
 
-  Future<void> markAsRead(int notificationId) async {
-    // Simulating API call
-    // await Future.delayed(const Duration(milliseconds: 200));
-
-    // Update locally
+  Future<void> markAsRead(String notificationId) async {
+    // Update locally first (optimistic)
     final index = notifications.indexWhere((n) => n.id == notificationId);
     if (index != -1 && !notifications[index].isRead) {
       notifications[index].isRead = true;
       notifications.refresh(); // Trigger GetX UI update
+      try {
+        await Api.markNotificationRead(notificationId);
+      } catch (_) {
+        // keep optimistic state; server will resync on next refresh
+      }
     }
   }
 
   Future<void> markAllAsRead() async {
-    // Simulating API call
-    // await Future.delayed(const Duration(milliseconds: 500));
-
-    // Update locally
     for (var notification in notifications) {
       notification.isRead = true;
     }
     notifications.refresh();
+    try {
+      await Api.markAllNotificationsRead();
+    } catch (_) {}
   }
 }

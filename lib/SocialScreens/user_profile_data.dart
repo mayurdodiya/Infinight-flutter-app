@@ -27,6 +27,8 @@ class UserProfileModel {
   final String monthlyVenues;
   final String favouriteDj;
   final List<double> weeklyActivity;
+  final String userId;
+  final bool isFollowing;
 
   UserProfileModel({
     required this.username,
@@ -52,6 +54,8 @@ class UserProfileModel {
     this.monthlyVenues = '0',
     this.favouriteDj = '',
     this.weeklyActivity = const [0.3, 0.5, 0.4, 0.7, 0.6, 0.9, 1.0],
+    this.userId = '',
+    this.isFollowing = false,
   });
 }
 
@@ -1446,5 +1450,105 @@ UserProfileModel getUserProfile(String? username) {
     savedVenues: [
       {"name": "Juliet", "location": "Nightclub · MG Road", "image": "assets/post/posts1.jpg"},
     ],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backend (JSON) -> UI models. The API's profile payload already uses the same
+// key names as these models, so screens keep rendering exactly as before.
+// ---------------------------------------------------------------------------
+
+String _s(dynamic v, [String fallback = '']) => v == null ? fallback : v.toString();
+int _i(dynamic v) => v is num ? v.toInt() : int.tryParse(_s(v)) ?? 0;
+
+PostGridItem postGridItemFromJson(Map<String, dynamic> j) {
+  final media = (j['mediaList'] as List? ?? j['media'] as List? ?? const [])
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  return PostGridItem(
+    id: _s(j['id']),
+    mediaList: media,
+    captionHighlight: _s(j['captionHighlight']),
+    caption: _s(j['caption'] ?? j['description']),
+    likes: _i(j['likes']),
+    comments: _s(j['comments'], '0'),
+    timeAgo: _s(j['timeAgo']),
+    isVideo: j['isVideo'] == true,
+    isCarousel: j['isCarousel'] == true,
+    videoThumbnail: j['videoThumbnail'] as String?,
+  );
+}
+
+ReelItem reelItemFromJson(Map<String, dynamic> j) => ReelItem(
+      id: _s(j['id']),
+      videoUrl: _s(j['videoUrl']),
+      thumbnailUrl: _s(j['thumbnailUrl']),
+      views: _s(j['views'], '0'),
+      caption: _s(j['caption']),
+      likes: _i(j['likes']),
+      musicTitle: _s(j['musicTitle']),
+    );
+
+HighlightModel highlightFromJson(Map<String, dynamic> j) => HighlightModel(
+      title: _s(j['title']),
+      coverImage: _s(j['coverImage']),
+      storyImages: (j['storyImages'] as List? ?? const []).map((e) => e.toString()).toList(),
+    );
+
+/// Builds the profile model from `GET /user/profile` or `GET /user/:id/profile`.
+/// `savedVenues` / `savedEvents` become the `{name, location, image, ...}` maps
+/// the Saved tabs already render (plus `id` so they can be un-saved via the API).
+UserProfileModel userProfileFromJson(Map<String, dynamic> j) {
+  List<Map<String, String>> saved(List? raw, bool isEvent) => (raw ?? const []).map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final images = (m['images'] as List? ?? const []);
+        final image = _s(m['image'], images.isNotEmpty ? images.first.toString() : '');
+        if (isEvent) {
+          return <String, String>{
+            'id': _s(m['id']),
+            'name': _s(m['name']),
+            'date': _s(m['shortDate'] ?? m['dateLabel']),
+            'location': _s(m['location']),
+            'image': image,
+          };
+        }
+        final type = _s(m['venueType']);
+        final loc = _s(m['location']);
+        return <String, String>{
+          'id': _s(m['id']),
+          'name': _s(m['name']),
+          'location': type.isEmpty ? loc : '$type · $loc',
+          'image': image,
+        };
+      }).toList();
+
+  return UserProfileModel(
+    username: _s(j['username']),
+    fullName: _s(j['fullName'] ?? j['name']),
+    userType: _s(j['userType'], 'Member'),
+    userAvatar: _s(j['userAvatar'] ?? j['avatar']),
+    category: _s(j['category']),
+    bio: _s(j['bio']),
+    website: _s(j['website']),
+    postsCount: _s(j['postsCount'], '0'),
+    followersCount: _s(j['followersCount'], '0'),
+    rawFollowersCount: _i(j['rawFollowersCount']),
+    followingCount: _s(j['followingCount'], '0'),
+    mutualFollowers: (j['mutualFollowers'] as List? ?? const []).map((e) => e.toString()).toList(),
+    highlights: (j['highlights'] as List? ?? const []).map((e) => highlightFromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    posts: (j['posts'] as List? ?? const []).map((e) => postGridItemFromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    reels: (j['reels'] as List? ?? const []).map((e) => reelItemFromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    savedVenues: saved(j['savedVenues'] as List?, false),
+    savedEvents: saved(j['savedEvents'] as List?, true),
+    nightsCount: _s(j['nightsCount'], '0'),
+    monthlyNights: _s(j['monthlyNights'], '0'),
+    tier: _s(j['tier'], 'Member'),
+    monthlyVenues: _s(j['monthlyVenues'], '0'),
+    favouriteDj: _s(j['favouriteDj']),
+    weeklyActivity: (j['weeklyActivity'] as List? ?? const []).isEmpty
+        ? const [0.3, 0.5, 0.4, 0.7, 0.6, 0.9, 1.0]
+        : (j['weeklyActivity'] as List).map((e) => (e as num).toDouble()).toList(),
+    userId: _s(j['id'] ?? j['_id']),
+    isFollowing: j['isFollowing'] == true,
   );
 }

@@ -4,17 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:login/Utils/motion.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/club_data.dart';
 import 'package:share_plus/share_plus.dart';
 
 class MenuPage extends StatefulWidget {
   final int initialIndex;
   final String? venueName;
+  final String? venueId;
+
+  /// Menu pages from the backend (`venue.menus`). Falls back to the bundled
+  /// defaults only when none are supplied.
+  final List<Map<String, dynamic>>? menus;
 
   const MenuPage({
     super.key,
     this.initialIndex = 0,
     this.venueName,
+    this.venueId,
+    this.menus,
   });
 
   @override
@@ -24,7 +32,7 @@ class MenuPage extends StatefulWidget {
 class _MenuPageState extends State<MenuPage> {
   final RxInt selectedCategory = 0.obs;
   final ScrollController _scrollController = ScrollController();
-  final List<GlobalKey> _cardKeys = List.generate(4, (_) => GlobalKey());
+  final List<GlobalKey> _cardKeys = List.generate(32, (_) => GlobalKey());
 
   /// Menu pages for whichever venue opened this screen.
   late final List<Map<String, dynamic>> menuData;
@@ -32,7 +40,10 @@ class _MenuPageState extends State<MenuPage> {
   @override
   void initState() {
     super.initState();
-    menuData = ClubData.menuFor(widget.venueName);
+    final given = widget.menus;
+    menuData = (given != null && given.isNotEmpty)
+        ? given
+        : ClubData.menuFor(widget.venueName);
     if (widget.initialIndex > 0 && widget.initialIndex < menuData.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _scrollToCard(widget.initialIndex);
@@ -326,19 +337,9 @@ class _MenuPageState extends State<MenuPage> {
                 // High-resolution sliced menu card image
                 AspectRatio(
                   aspectRatio: 694 / 554,
-                  child: Image.asset(
-                    card["image"]!,
+                  child: AppImage(
+                    card["image"] as String?,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: const Color(0xff1A1B22),
-                      child: const Center(
-                        child: Icon(
-                          Icons.restaurant_menu_rounded,
-                          color: Colors.white24,
-                          size: 48,
-                        ),
-                      ),
-                    ),
                   ),
                 ),
 
@@ -492,8 +493,8 @@ class _MenuFullscreenViewerState extends State<MenuFullscreenViewer> {
                       clipBehavior: Clip.none,
                       child: AspectRatio(
                         aspectRatio: 694 / 554,
-                        child: Image.asset(
-                          item["image"]!,
+                        child: AppImage(
+                          item["image"] as String?,
                           fit: BoxFit.contain,
                         ),
                       ),

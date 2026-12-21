@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
+import 'package:login/Services/api.dart';
+import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/club_data.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:login/VenueScreens/venue_video_viewer.dart';
@@ -31,6 +33,10 @@ class VenueDataPage extends StatefulWidget {
   final bool? isFavorite;
   final ValueChanged<bool>? onFavoriteToggle;
 
+  /// Backend id. When set, fresh detail (media, menu, events, wishlist state)
+  /// is fetched from the API; the other fields act as the first-paint fallback.
+  final String? venueId;
+
   const VenueDataPage({
     super.key,
     this.venueName,
@@ -47,6 +53,7 @@ class VenueDataPage extends StatefulWidget {
     this.timing,
     this.isFavorite,
     this.onFavoriteToggle,
+    this.venueId,
   });
 
   @override
@@ -60,131 +67,122 @@ class _VenueDataPageState extends State<VenueDataPage> {
   late RxList<Map<String, dynamic>> mediaList;
   late RxBool isFav;
 
-  final RxList<Map<String, dynamic>> eventsList = <Map<String, dynamic>>[
-    {
-      "name": "AFRO HOUSE NIGHT",
-      "authorName": "afrohouse_night",
-      "location": "Juliet · 1 MG Mall, MG Road",
-      "date": "SAT, 26 JUL",
-      "time": "10:00 PM - 3:00 AM",
-      "rating": "4.8",
-      "distance": "4.1 km",
-      "price": "₹1,500 onwards",
-      "music": "EDM • House • Techno",
-      "image": "assets/explore/club1.jpg",
-      "mediaList": [
-        {"type": "image", "url": "assets/explore/club1.jpg"},
-        {"type": "video", "url": "assets/intro.mp4"},
-        {"type": "image", "url": "assets/explore/club2.jpg"},
-      ],
-      "likes": 1204,
-      "isLiked": false,
-      "isSaved": false,
-      "comments": 120,
-      "caption":
-          "Experience the ultimate bass drops tonight! 🎧🔥 Get ready to rave until the sun comes up with live laser shows. #AfroHouseNight #BengaluruNightlife #EDM",
-      "postTime": "2 hours ago",
-    },
-    {
-      "name": "LADIES NIGHT",
-      "authorName": "ladynight_bengaluru",
-      "location": "Pangeo · Forum Rex Walk, Brigade Road",
-      "date": "SUN, 27 JUL",
-      "time": "9:00 PM - 2:30 AM",
-      "rating": "4.6",
-      "distance": "6.8 km",
-      "price": "₹1,200 onwards",
-      "music": "Bollywood • Hip Hop",
-      "image": "assets/explore/club2.jpg",
-      "mediaList": [
-        {"type": "image", "url": "assets/explore/club2.jpg"},
-        {"type": "image", "url": "assets/explore/club3.jpg"},
-      ],
-      "likes": 856,
-      "isLiked": false,
-      "isSaved": false,
-      "comments": 85,
-      "caption":
-          "Ladies Night is back! 💃 Free entry for ladies before 10:30 PM. Music by DJ Ayesha. #LadiesNight #MGRoad #LadiesNight",
-      "postTime": "5 hours ago",
-    },
-    {
-      "name": "SUNSET SESSIONS",
-      "authorName": "sunset_bengaluru",
-      "location": "Sunburn Union · Mantri Avenue, Koramangala",
-      "date": "MON, 28 JUL",
-      "time": "7:00 PM - 1:30 AM",
-      "rating": "4.7",
-      "distance": "5.3 km",
-      "price": "₹2,000 onwards",
-      "music": "Lounge • Deep House",
-      "image": "assets/explore/club3.jpg",
-      "mediaList": [
-        {"type": "video", "url": "assets/feed/vidio1.mp4"},
-        {"type": "image", "url": "assets/explore/club3.jpg"},
-      ],
-      "likes": 2150,
-      "isLiked": false,
-      "isSaved": false,
-      "comments": 142,
-      "caption":
-          "Enjoy the best sunset views in the city with our signature cocktails. 🌅🍹 #SunsetSessions #SunsetVibes #Koramangala",
-      "postTime": "8 hours ago",
-    },
-    {
-      "name": "BASS DROP",
-      "authorName": "bassdrop_bengaluru",
-      "location": "Bastian Garden City · St Mark's Road",
-      "date": "WED, 30 JUL",
-      "time": "10:00 PM - 3:00 AM",
-      "rating": "4.5",
-      "distance": "9.2 km",
-      "price": "₹1,800 onwards",
-      "music": "Techno • EDM",
-      "image": "assets/explore/club4.jpg",
-      "mediaList": [
-        {"type": "image", "url": "assets/explore/club4.jpg"},
-        {"type": "video", "url": "assets/intro.mp4"},
-        {"type": "image", "url": "assets/explore/club5.jpg"},
-      ],
-      "likes": 943,
-      "isLiked": false,
-      "isSaved": false,
-      "comments": 64,
-      "caption":
-          "Techno all night long. 🎛️ Join us for an unforgettable journey. #TheBlackRoom #TechnoIndia",
-      "postTime": "1 day ago",
-    },
-    {
-      "name": "SUNSET ROOFTOP SESSION",
-      "authorName": "sunsetrooftop_bengaluru",
-      "location": "Cavore by Sourberry · Field Marshal Cariappa Road",
-      "date": "THU, 31 JUL",
-      "time": "6:00 PM - 1:00 AM",
-      "rating": "4.4",
-      "distance": "12.5 km",
-      "price": "₹1,800 onwards",
-      "music": "Commercial • Bollywood",
-      "image": "assets/explore/club5.jpg",
-      "mediaList": [
-        {"type": "video", "url": "assets/feed/vidio1.mp4"},
-        {"type": "image", "url": "assets/explore/club5.jpg"},
-      ],
-      "likes": 674,
-      "isLiked": false,
-      "isSaved": false,
-      "comments": 52,
-      "caption":
-          "Happy hours start now! 🍻 1+1 on all domestic drinks until 9 PM. #Rooftop21 #HappyHours",
-      "postTime": "1 day ago",
-    },
-  ].obs;
+  /// Upcoming events at this venue (from the backend), shaped for
+  /// [_VenueEventWidget].
+  final RxList<Map<String, dynamic>> eventsList = <Map<String, dynamic>>[].obs;
+
+  /// Fresh venue detail from `Api.venue(venueId)`; null until loaded (or when
+  /// the page was opened without an id).
+  Map<String, dynamic>? _v;
+  List<Map<String, dynamic>> _packages = [];
+  bool _loadingDetail = false;
+  bool _favBusy = false;
+
+  /// Reads [key] from the loaded venue detail, otherwise [fallback].
+  String _pick(String key, String? fallback, String def) =>
+      dstr(_v?[key], dstr(fallback, def));
 
   @override
   void initState() {
     super.initState();
     isFav = (widget.isFavorite ?? false).obs;
     _initMediaList();
+    _loadDetail();
+    _loadPackages();
+  }
+
+  Future<void> _loadDetail() async {
+    final id = widget.venueId;
+    if (id == null || id.isEmpty) return;
+    _loadingDetail = true; // first call happens in initState, before build
+    try {
+      final v = await Api.venue(id);
+      if (!mounted) return;
+      final items = _mediaFromVenue(v);
+      setState(() {
+        _v = v;
+        _loadingDetail = false;
+        isFav.value = v['wishlisted'] == true;
+        eventsList.assignAll(dlist(v['events']).map(_eventCard).toList());
+        if (items.isNotEmpty) mediaList.assignAll(items);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingDetail = false);
+      Get.snackbar('Venue', apiErr(e));
+    }
+  }
+
+  Future<void> _loadPackages() async {
+    try {
+      final rows = await Api.offerPackages(venueId: widget.venueId);
+      if (!mounted) return;
+      setState(() => _packages = rows);
+    } catch (_) {
+      // Offers tab simply stays empty.
+    }
+  }
+
+  /// Hero / gallery slides: first photo, the venue video, then remaining photos.
+  List<Map<String, dynamic>> _mediaFromVenue(Map<String, dynamic> v) {
+    var imgs = dstrings(v['images']);
+    final single = dstr(v['image']);
+    if (imgs.isEmpty && single.isNotEmpty) imgs = [single];
+    final video = dstr(v['video']);
+    final items = <Map<String, dynamic>>[];
+    if (imgs.isNotEmpty) items.add({"type": "image", "url": imgs[0]});
+    if (video.isNotEmpty) {
+      items.add({
+        "type": "video",
+        "url": video,
+        "thumbnail": imgs.length > 1 ? imgs[1] : (imgs.isNotEmpty ? imgs[0] : ''),
+        "title": "Live Party Vibe",
+      });
+    }
+    for (int i = 1; i < imgs.length; i++) {
+      items.add({"type": "image", "url": imgs[i]});
+    }
+    return items;
+  }
+
+  /// Backend event -> the card map [_VenueEventWidget] renders.
+  Map<String, dynamic> _eventCard(Map<String, dynamic> e) {
+    var media = dlist(e['mediaList']);
+    if (media.isEmpty) {
+      final img = dstr(e['image']);
+      if (img.isNotEmpty) media = [{"type": "image", "url": img}];
+    }
+    return {
+      "id": dstr(e['id']),
+      "name": dstr(e['eventName'], dstr(e['name'])),
+      "authorName": dstr(e['organizer']),
+      "dateTime": dstr(e['dateTimeLabel'], dstr(e['dateLabel'])),
+      "location": dstr(e['location']),
+      "caption": dstr(e['description']),
+      "likes": (e['interestedCount'] as num?)?.toInt() ?? 0,
+      "mediaList": media,
+    };
+  }
+
+  Future<void> _toggleFavorite() async {
+    final id = widget.venueId;
+    final was = isFav.value;
+    isFav.value = !was;
+    if (widget.onFavoriteToggle != null) widget.onFavoriteToggle!(isFav.value);
+    if (id == null || id.isEmpty || _favBusy) return;
+    _favBusy = true;
+    try {
+      final res = await Api.toggleWishlist('venue', id);
+      if (mounted) isFav.value = res['wishlisted'] == true;
+    } catch (e) {
+      if (mounted) {
+        isFav.value = was;
+        if (widget.onFavoriteToggle != null) widget.onFavoriteToggle!(was);
+        Get.snackbar('Wishlist', apiErr(e));
+      }
+    } finally {
+      _favBusy = false;
+    }
   }
 
   @override
@@ -248,17 +246,21 @@ class _VenueDataPageState extends State<VenueDataPage> {
 
   @override
   Widget build(BuildContext context) {
-    final String displayVenueName = widget.venueName ?? "Juliet";
+    final String displayVenueName = _pick('name', widget.venueName, "Juliet");
     final String displayTag = widget.tag ?? "PREMIUM NIGHTLIFE";
-    final String displayRating = widget.rating ?? "4.8";
-    final String displayLocation = widget.location ?? "1 MG Mall, MG Road";
-    final String displayType = widget.type ?? "Rooftop Club";
-    final String displayPrice = widget.price ?? "₹3,000 for two";
-    final String displayDesc = widget.description ??
-        "Skyline-facing rooftop with a resident house DJ, "
-        "a 40-label spirits wall and India's longest infinity bar. "
-        "InNight members get priority entry, a reserved deck table "
-        "and a complimentary welcome pour.";
+    final String displayRating = _pick('rating', widget.rating, "4.8");
+    final String displayLocation =
+        _pick('location', widget.location, "1 MG Mall, MG Road");
+    final String displayType = _pick('tagline', widget.type, "Rooftop Club");
+    final String displayPrice = _pick('price', widget.price, "₹3,000 for two");
+    final String displayDesc = _pick(
+      'description',
+      widget.description,
+      "Skyline-facing rooftop with a resident house DJ, "
+          "a 40-label spirits wall and India's longest infinity bar. "
+          "InNight members get priority entry, a reserved deck table "
+          "and a complimentary welcome pour.",
+    );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -325,11 +327,9 @@ class _VenueDataPageState extends State<VenueDataPage> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.asset(
-                                media["url"],
+                              AppImage(
+                                media["url"] as String?,
                                 fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    Container(color: Colors.black26),
                               ),
 
                               Container(
@@ -387,29 +387,7 @@ class _VenueDataPageState extends State<VenueDataPage> {
                               iconColor: isFav.value
                                   ? const Color(0xffFF3B30)
                                   : Colors.white,
-                              onTap: () {
-                                isFav.toggle();
-                                if (widget.onFavoriteToggle != null) {
-                                  widget.onFavoriteToggle!(isFav.value);
-                                }
-                                // Update global mock profile for wishlist
-                                final userProfile = mockUserProfiles["advaith.srivatsa"]!;
-                                final isEvent = displayTag.toUpperCase().contains("EVENT");
-                                final targetList = isEvent ? userProfile.savedEvents : userProfile.savedVenues;
-                                
-                                if (isFav.value) {
-                                  if (!targetList.any((item) => item["name"] == displayVenueName)) {
-                                    targetList.add({
-                                      "name": displayVenueName,
-                                      "location": displayLocation,
-                                      "image": mediaList.first["url"],
-                                      if (isEvent) "date": widget.timing ?? "Upcoming",
-                                    });
-                                  }
-                                } else {
-                                  targetList.removeWhere((item) => item["name"] == displayVenueName);
-                                }
-                              },
+                              onTap: _toggleFavorite,
                             ),
                           ),
                         ],
@@ -584,7 +562,7 @@ class _VenueDataPageState extends State<VenueDataPage> {
                           Expanded(
                             child: _infoItem(
                               Icons.music_note_rounded,
-                              "Live Music & Video",
+                              _pick('music', null, "Live Music & Video"),
                             ),
                           ),
                         ],
@@ -851,12 +829,7 @@ class _VenueDataPageState extends State<VenueDataPage> {
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
           childAspectRatio: 2.5,
-          children: [
-            _featureCard(Icons.roofing_rounded, "Rooftop seating"),
-            _featureCard(Icons.music_note_rounded, "Live DJ & visual lasers"),
-            _featureCard(Icons.local_parking_rounded, "Valet parking"),
-            _featureCard(Icons.pets_rounded, "Pet friendly"),
-          ],
+          children: _amenityCards(),
         ),
         const SizedBox(height: 30),
         _sectionTitle(
@@ -867,14 +840,71 @@ class _VenueDataPageState extends State<VenueDataPage> {
         _locationCard(
           displayVenueName,
           displayLocation,
-          widget.distance ?? "1.2 km",
-          widget.timing ?? "Open today • 7:00 PM - 1:30 AM",
+          dstr(_v?['distance'], dstr(widget.distance, "Nearby")),
+          _timingLabel(),
         ),
       ],
     );
   }
 
+  String _timingLabel() {
+    final t = dstr(_v?['timing']);
+    if (t.isNotEmpty) return "Open today • $t";
+    return widget.timing ?? "Open today • 7:00 PM - 1:30 AM";
+  }
+
+  IconData _amenityIcon(String name) {
+    final n = name.toLowerCase();
+    if (n.contains('roof')) return Icons.roofing_rounded;
+    if (n.contains('dj') || n.contains('music') || n.contains('live')) {
+      return Icons.music_note_rounded;
+    }
+    if (n.contains('park') || n.contains('valet')) {
+      return Icons.local_parking_rounded;
+    }
+    if (n.contains('pet')) return Icons.pets_rounded;
+    if (n.contains('bar') || n.contains('drink')) return Icons.local_bar_rounded;
+    if (n.contains('ac') || n.contains('air')) return Icons.ac_unit_rounded;
+    return Icons.check_circle_outline_rounded;
+  }
+
+  /// "Why you'll love it" tiles — the venue's amenities when the backend
+  /// supplied them, otherwise the original defaults.
+  List<Widget> _amenityCards() {
+    final amenities = dstrings(_v?['amenities']);
+    if (amenities.isNotEmpty) {
+      return amenities.map((a) => _featureCard(_amenityIcon(a), a)).toList();
+    }
+    return [
+      _featureCard(Icons.roofing_rounded, "Rooftop seating"),
+      _featureCard(Icons.music_note_rounded, "Live DJ & visual lasers"),
+      _featureCard(Icons.local_parking_rounded, "Valet parking"),
+      _featureCard(Icons.pets_rounded, "Pet friendly"),
+    ];
+  }
+
+  Widget _emptyNote(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 36),
+      child: Center(
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Color(0xff8F9198),
+            fontSize: 12,
+            decoration: TextDecoration.none,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildEventsTab() {
+    if (eventsList.isEmpty) {
+      return _emptyNote(
+        _loadingDetail ? "Loading events…" : "No upcoming events at this venue.",
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -896,8 +926,22 @@ class _VenueDataPageState extends State<VenueDataPage> {
   }
 
   Widget _buildMenuTab() {
-    final List<Map<String, dynamic>> menuPages =
-        ClubData.menuFor(widget.venueName);
+    final bool hasId = widget.venueId != null && widget.venueId!.isNotEmpty;
+    if (hasId && _v == null) {
+      return _loadingDetail
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            )
+          : _emptyNote("Menu is unavailable right now.");
+    }
+    final List<Map<String, dynamic>> menuPages = _v != null
+        ? dlist(_v!['menus'])
+        : ClubData.menuFor(widget.venueName);
+
+    if (menuPages.isEmpty) return _emptyNote("No menu has been added yet.");
 
     return ListView.separated(
       shrinkWrap: true,
@@ -939,19 +983,9 @@ class _VenueDataPageState extends State<VenueDataPage> {
               children: [
                 AspectRatio(
                   aspectRatio: 694 / 554,
-                  child: Image.asset(
-                    page["image"],
+                  child: AppImage(
+                    page["image"] as String?,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: const Color(0xff1A1B22),
-                      child: const Center(
-                        child: Icon(
-                          Icons.restaurant_menu_rounded,
-                          color: Colors.white24,
-                          size: 48,
-                        ),
-                      ),
-                    ),
                   ),
                 ),
                 Positioned.fill(
@@ -974,29 +1008,16 @@ class _VenueDataPageState extends State<VenueDataPage> {
   }
 
   Widget _buildOffersTab() {
-    final List<Map<String, String>> offerData = [
-      {
-        "tabTitle": "Corporate",
-        "cardTitle": "Team offsites & client dinners",
-        "cardSubtitle":
-            "Semi-private mezzanine for 20–60 guests, curated set menus, AV & projector included.",
-        "image": "assets/offer/offer1.jpeg",
-      },
-      {
-        "tabTitle": "Group",
-        "cardTitle": "Group celebrations & VIP tables",
-        "cardSubtitle":
-            "Exclusive group deals for 10+ guests with custom beverage packages and dedicated VIP service.",
-        "image": "assets/offer/offer2.jpeg",
-      },
-      {
-        "tabTitle": "Birthday",
-        "cardTitle": "Birthday bashes & custom cakes",
-        "cardSubtitle":
-            "Celebrate your special day with a complimentary cake and decorations for groups of 8+.",
-        "image": "assets/offer/offer3.jpeg",
-      },
-    ];
+    final List<Map<String, String>> offerData = _packages
+        .map((r) => <String, String>{
+              "tabTitle": dstr(r['tabTitle']),
+              "cardTitle": dstr(r['cardTitle']),
+              "cardSubtitle": dstr(r['cardSubtitle']),
+              "image": dstr(r['image']),
+            })
+        .toList();
+
+    if (offerData.isEmpty) return _emptyNote("No offers available right now.");
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1038,8 +1059,8 @@ class _VenueDataPageState extends State<VenueDataPage> {
                       child: InteractiveViewer(
                         child: Hero(
                           tag: offer["image"]!,
-                          child: Image.asset(
-                            offer["image"]!,
+                          child: AppImage(
+                            offer["image"],
                             fit: BoxFit.contain,
                           ),
                         ),
@@ -1051,21 +1072,11 @@ class _VenueDataPageState extends State<VenueDataPage> {
               },
               child: Hero(
                 tag: offer["image"]!,
-                child: Image.asset(
-                  offer["image"]!,
+                child: AppImage(
+                  offer["image"],
                   width: double.infinity,
                   height: 300,
                   fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    height: 185,
-                    color: Colors.white10,
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.restaurant_rounded,
-                      color: Colors.white30,
-                      size: 40,
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -1138,11 +1149,9 @@ class _VenueDataPageState extends State<VenueDataPage> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.asset(
-                      media["thumbnail"] ?? media["url"],
+                    AppImage(
+                      (media["thumbnail"] ?? media["url"]) as String?,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          Container(color: Colors.white10),
                     ),
                   Container(
                     decoration: BoxDecoration(
@@ -1565,7 +1574,7 @@ class _VenueEventWidgetState extends State<_VenueEventWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: Image.asset(media["url"], fit: BoxFit.cover),
+                            child: AppImage(media["url"] as String?, fit: BoxFit.cover),
                           );
                         }
                       }).toList(),
@@ -1628,7 +1637,7 @@ class _VenueEventWidgetState extends State<_VenueEventWidget> {
                         const Icon(Icons.calendar_today, color: Colors.grey, size: 16),
                         const SizedBox(width: 8),
                         Text(
-                          "${widget.event["date"]} • ${widget.event["time"]}",
+                          dstr(widget.event["dateTime"]),
                           style: const TextStyle(color: Colors.grey, fontSize: 13),
                         ),
                       ],
@@ -1715,3 +1724,34 @@ class _VenueEventWidgetState extends State<_VenueEventWidget> {
   }
 }
 
+
+/// Opens [VenueDataPage] from a backend venue object (list item or offer).
+/// Passes the id so the page loads fresh detail and wishlist state.
+Future<void> openVenuePage(
+  Map<String, dynamic> v, {
+  String tag = 'PREMIUM VENUE',
+}) async {
+  var gallery = dstrings(v['images']);
+  final single = dstr(v['image']);
+  if (gallery.isEmpty && single.isNotEmpty) gallery = [single];
+  final timing = dstr(v['timing']);
+  await Get.to(
+    () => VenueDataPage(
+      venueId: dstr(v['id']),
+      venueName: dstr(v['name']),
+      tag: tag,
+      location: dstr(v['location']),
+      rating: dstr(v['rating']),
+      price: dstr(v['price']),
+      type: dstr(v['tagline']),
+      description: dstr(v['description']),
+      images: gallery.isEmpty ? null : gallery,
+      videoUrl: dstr(v['video']).isEmpty ? null : dstr(v['video']),
+      distance: dstr(v['distance']).isEmpty ? null : dstr(v['distance']),
+      timing: timing.isEmpty ? null : 'Open today • $timing',
+      isFavorite: v['wishlisted'] == true,
+      onFavoriteToggle: (fav) => v['wishlisted'] = fav,
+    ),
+    transition: Transition.fadeIn,
+  );
+}
