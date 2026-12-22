@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/Services/api.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/pinch_zoom.dart';
 import 'package:login/Utils/club_data.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:login/VenueScreens/venue_video_viewer.dart';
@@ -327,9 +328,11 @@ class _VenueDataPageState extends State<VenueDataPage> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              AppImage(
-                                media["url"] as String?,
-                                fit: BoxFit.cover,
+                              PinchZoom(
+                                child: AppImage(
+                                  media["url"] as String?,
+                                  fit: BoxFit.cover,
+                                ),
                               ),
 
                               Container(
@@ -1574,7 +1577,7 @@ class _VenueEventWidgetState extends State<_VenueEventWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: AppImage(media["url"] as String?, fit: BoxFit.cover),
+                            child: PinchZoom(child: AppImage(media["url"] as String?, fit: BoxFit.cover)),
                           );
                         }
                       }).toList(),

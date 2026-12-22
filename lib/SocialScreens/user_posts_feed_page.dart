@@ -13,6 +13,7 @@ import 'package:login/SocialScreens/user_story_page.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/Utils/likes_bottom_sheet.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/pinch_zoom.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -482,10 +483,12 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                               ),
                             );
                           } else {
-                            return AppImage(
-                              media["url"]?.toString(),
-                              fit: BoxFit.cover,
-                              width: double.infinity,
+                            return PinchZoom(
+                              child: AppImage(
+                                media["url"]?.toString(),
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                              ),
                             );
                           }
                         }).toList(),

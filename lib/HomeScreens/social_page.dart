@@ -10,6 +10,7 @@ import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/new_post_page.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/pinch_zoom.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
@@ -1016,7 +1017,7 @@ class _PostWidgetState extends State<PostWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: AppImage(media["url"]?.toString(), fit: BoxFit.cover),
+                            child: PinchZoom(child: AppImage(media["url"]?.toString(), fit: BoxFit.cover)),
                           );
                         }
                       }).toList(),

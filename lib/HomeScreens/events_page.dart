@@ -6,6 +6,7 @@ import 'package:login/HomeScreens/social_page.dart'; // for FeedVideoPlayer
 import 'package:login/HomeScreens/event_data_page.dart';
 import '../Services/api.dart';
 import '../Utils/app_image.dart';
+import '../Utils/pinch_zoom.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
 
@@ -173,7 +174,7 @@ class _EventWidgetState extends State<EventWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: AppImage(media["url"] as String?, fit: BoxFit.cover),
+                            child: PinchZoom(child: AppImage(media["url"] as String?, fit: BoxFit.cover)),
                           );
                         }
                       }).toList(),

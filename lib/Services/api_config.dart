@@ -1,6 +1,4 @@
-import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Where the Infinight backend lives.
 ///
@@ -14,10 +12,11 @@ class ApiConfig {
 
   static String get baseUrl {
     if (_override.isNotEmpty) return _override;
-    // The Android emulator reaches the host machine through 10.0.2.2.
-    if (!kIsWeb && Platform.isAndroid) return 'http://10.0.2.2:3005/api';
-    return 'http://localhost:3005/api';
+    return _defaultBaseUrl;
   }
+
+  /// Dev-tunnel URL of the backend (forwards to the backend's port 3005).
+  static const String _defaultBaseUrl = 'https://951qmdx9-3005.inc1.devtunnels.ms/api';
 
   static const Duration timeout = Duration(seconds: 30);
   static const Duration uploadTimeout = Duration(minutes: 3);
