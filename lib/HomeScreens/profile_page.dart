@@ -357,12 +357,9 @@ class _ProfilePageState extends State<ProfilePage>
                       ).entrance(index: 4),
                     ),
                   ),
-                  SliverFillRemaining(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: _buildTabContent(),
-                    ).entrance(index: 5),
-                  ),
+                  // Tab content is a sliver in the SAME scroll view (no nested
+                  // scrollable), so scrolling back up always reaches the header.
+                  _buildTabContent(),
                 ],
               ),
             ),
@@ -1377,29 +1374,35 @@ class _ProfilePageState extends State<ProfilePage>
     return _buildSavedEventsList();
   }
 
-  Widget _buildPostsGrid() {
-    if (profile.posts.isEmpty) {
-      return const Center(
+  Widget _emptyTabSliver(String text) {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
         child: Text(
-          "No Posts Yet",
-          style: TextStyle(
+          text,
+          style: const TextStyle(
             color: Colors.white70,
             fontSize: 16,
             fontWeight: FontWeight.bold,
           ),
         ),
-      );
-    }
-    return GridView.builder(
-      key: const PageStorageKey<String>('posts'),
+      ),
+    );
+  }
+
+  Widget _buildPostsGrid() {
+    if (profile.posts.isEmpty) return _emptyTabSliver("No Posts Yet");
+    return SliverPadding(
       padding: const EdgeInsets.only(top: 12),
+      sliver: SliverGrid(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
         crossAxisSpacing: 1.5,
         mainAxisSpacing: 1.5,
       ),
-      itemCount: profile.posts.length,
-      itemBuilder: (context, index) {
+      delegate: SliverChildBuilderDelegate(
+      childCount: profile.posts.length,
+      (context, index) {
         final post = profile.posts[index];
         final isVideoPost = post.hasVideo || post.thumbnail.endsWith(".mp4");
         final videoUrl =
@@ -1449,33 +1452,25 @@ class _ProfilePageState extends State<ProfilePage>
           ),
         );
       },
+      ),
+      ),
     );
   }
 
   Widget _buildReelsGrid() {
-    if (profile.reels.isEmpty) {
-      return const Center(
-        child: Text(
-          "No Reels Yet",
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    }
-    return GridView.builder(
-      key: const PageStorageKey<String>('reels'),
+    if (profile.reels.isEmpty) return _emptyTabSliver("No Reels Yet");
+    return SliverPadding(
       padding: const EdgeInsets.only(top: 12),
+      sliver: SliverGrid(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
         crossAxisSpacing: 1.5,
         mainAxisSpacing: 1.5,
         childAspectRatio: 9 / 16,
       ),
-      itemCount: profile.reels.length,
-      itemBuilder: (context, index) {
+      delegate: SliverChildBuilderDelegate(
+      childCount: profile.reels.length,
+      (context, index) {
         final reel = profile.reels[index];
         return TapScale(
           scaleTo: 0.98,
@@ -1510,28 +1505,20 @@ class _ProfilePageState extends State<ProfilePage>
           ),
         );
       },
+      ),
+      ),
     );
   }
 
   Widget _buildSavedEventsList() {
     final saved = <Map<String, String>>[...profile.savedEvents, ...profile.savedVenues];
-    if (saved.isEmpty) {
-      return const Center(
-        child: Text(
-          "No Saved Items Yet",
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    }
-    return ListView.builder(
-      key: const PageStorageKey<String>('saved'),
+    if (saved.isEmpty) return _emptyTabSliver("No Saved Items Yet");
+    return SliverPadding(
       padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 8),
-      itemCount: saved.length,
-      itemBuilder: (context, index) {
+      sliver: SliverList(
+      delegate: SliverChildBuilderDelegate(
+      childCount: saved.length,
+      (context, index) {
         final item = saved[index];
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1570,6 +1557,8 @@ class _ProfilePageState extends State<ProfilePage>
           ),
         );
       },
+      ),
+      ),
     );
   }
 
