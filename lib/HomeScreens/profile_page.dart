@@ -513,15 +513,15 @@ class _ProfilePageState extends State<ProfilePage>
                         _buildActionButtons(isOwn).entrance(index: 3),
                         // "This month" stats card and "Recent nights" row are hidden on purpose.
                         _buildHighlightsRow(isOwn).entrance(index: 6),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 2),
                       ],
                     ),
                   ),
                   SliverPersistentHeader(
                     pinned: true,
                     delegate: _SliverAppBarDelegate(
-                      minHeight: 50.0,
-                      maxHeight: 50.0,
+                      minHeight: 42.0,
+                      maxHeight: 42.0,
                       child: Container(
                         color: Colors.black.withOpacity(0.7),
                         child: _buildTabBar(),
@@ -1440,7 +1440,7 @@ class _ProfilePageState extends State<ProfilePage>
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: SizedBox(
-        height: 88,
+        height: 80,
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1517,7 +1517,7 @@ class _ProfilePageState extends State<ProfilePage>
       builder: (context, constraints) {
         final slot = constraints.maxWidth; // one tab = the full width
         return SizedBox(
-          height: 50,
+          height: 42,
           child: Stack(
             children: [
               AnimatedPositioned(
@@ -1548,7 +1548,7 @@ class _ProfilePageState extends State<ProfilePage>
                     child: TapScale(
                       onTap: () => setState(() => tabIndex = 0),
                       child: SizedBox(
-                        height: 50,
+                        height: 42,
                         child: const Center(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
