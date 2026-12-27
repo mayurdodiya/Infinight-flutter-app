@@ -584,12 +584,7 @@ class _ProfilePageState extends State<ProfilePage>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 onSelected: (value) {
-                  if (value == 'edit_profile') {
-                    () async {
-                      await Get.to(() => EditProfilePage(profile: profile));
-                      if (mounted && widget.userProfile == null) _loadOwnProfile();
-                    }();
-                  } else if (value == 'wishlist') {
+                  if (value == 'wishlist') {
                     Get.to(() =>  WishlistPage(), transition: Transition.rightToLeft);
                   } else if (value == 'my_plan') {
                     Get.to(() => const MyPlanPage(), transition: Transition.rightToLeft);
@@ -600,22 +595,6 @@ class _ProfilePageState extends State<ProfilePage>
                   }
                 },
                 itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                  const PopupMenuItem<String>(
-                    value: 'edit_profile',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, color: Colors.white, size: 20),
-                        SizedBox(width: 12),
-                        Text(
-                          'EDIT PROFILE',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   const PopupMenuItem<String>(
                     value: 'my_plan',
                     child: Row(
