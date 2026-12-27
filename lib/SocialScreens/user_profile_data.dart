@@ -30,6 +30,9 @@ class UserProfileModel {
   final String userId;
   final bool isFollowing;
 
+  /// Banner photo URL; empty = the app's default banner.
+  final String coverImage;
+
   UserProfileModel({
     required this.username,
     required this.fullName,
@@ -56,6 +59,7 @@ class UserProfileModel {
     this.weeklyActivity = const [0.3, 0.5, 0.4, 0.7, 0.6, 0.9, 1.0],
     this.userId = '',
     this.isFollowing = false,
+    this.coverImage = '',
   });
 }
 
@@ -1532,6 +1536,7 @@ UserProfileModel userProfileFromJson(Map<String, dynamic> j) {
     fullName: _s(j['fullName'] ?? j['name']),
     userType: _s(j['userType'], 'Member'),
     userAvatar: _s(j['userAvatar'] ?? j['avatar']),
+    coverImage: _s(j['coverImage']),
     category: _s(j['category']),
     bio: _s(j['bio']),
     website: _s(j['website']),

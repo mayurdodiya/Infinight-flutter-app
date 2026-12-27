@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:get/get.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
 import 'package:login/Services/api.dart';
@@ -28,6 +29,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
   File? _pickedImage;
   bool _removeAvatar = false;
   String _avatarUrl = '';
+
+  // Cover (banner) photo: same idea as the avatar - pick, remove, upload on Save.
+  File? _pickedCover;
+  bool _removeCover = false;
+  String _coverUrl = '';
   late TextEditingController _fullNameController;
   late TextEditingController _emailController;
   late TextEditingController _dobController;
@@ -48,6 +54,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.initState();
     _fullNameController = TextEditingController(text: widget.profile.fullName);
     _avatarUrl = widget.profile.userAvatar;
+    _coverUrl = widget.profile.coverImage;
     _emailController = TextEditingController(text: "");
     _dobController = TextEditingController(text: "");
     _numberController = TextEditingController(text: "");
@@ -58,6 +65,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _annualIncomeController = TextEditingController(text: "");
     _locationController = TextEditingController(text: "");
     if (Session.user != null) _fillFrom(Session.user!);
+    _baseline = _signature();
     _loadRemote();
   }
 
@@ -81,6 +89,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final name = g('name').isNotEmpty ? g('name') : g('fullName');
     final avatar = g('avatar').isNotEmpty ? g('avatar') : g('userAvatar');
     if (!_removeAvatar) _avatarUrl = avatar;
+    if (!_removeCover && g('coverImage').isNotEmpty) _coverUrl = g('coverImage');
     if (name.isNotEmpty) _fullNameController.text = name;
     _emailController.text = g('email');
     _dobController.text = _dobToField(u['dob']);
@@ -106,7 +115,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
     try {
       final data = await Api.profile();
       if (!mounted) return;
+      final hadEdits = _isDirty; // the user may already have started typing on the cached data
       setState(() => _fillFrom(data));
+      if (!hadEdits) _baseline = _signature();
     } catch (_) {}
     try {
       final cfg = await Api.appConfig();
@@ -136,6 +147,104 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _annualIncomeController.dispose();
     _locationController.dispose();
     super.dispose();
+  }
+
+  /// Bottom sheet: gallery / camera / remove current cover photo.
+  Future<void> _pickCover() async {
+    final hasCover = _pickedCover != null || (_coverUrl.isNotEmpty && !_removeCover);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF1B1B1B),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: Colors.white),
+              title: const Text('Choose from gallery', style: TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: Colors.white),
+              title: const Text('Take a photo', style: TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            if (hasCover)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text('Remove cover photo', style: TextStyle(color: Colors.redAccent)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
+      setState(() {
+        _pickedCover = null;
+        _removeCover = true;
+      });
+      return;
+    }
+    try {
+      final f = await ImagePicker().pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        // Wide banner: resize + compress on the phone before upload.
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (f != null && mounted) {
+        setState(() {
+          _pickedCover = File(f.path);
+          _removeCover = false;
+        });
+      }
+    } catch (_) {
+      Get.snackbar('Cover photo', 'Could not open the photo picker. Check the app permissions and try again.',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    }
+  }
+
+  /// Lets the user crop the picked photo to a square (circle preview). Returns null when they cancel.
+  Future<File?> _cropAvatar(String path) async {
+    try {
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        maxWidth: 1080,
+        maxHeight: 1080,
+        compressQuality: 85,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Crop photo',
+            toolbarColor: const Color(0xFF121212),
+            toolbarWidgetColor: Colors.white,
+            backgroundColor: Colors.black,
+            activeControlsWidgetColor: const Color(0xFFE5C158),
+            cropStyle: CropStyle.circle, // shows a round preview: that is how the photo is displayed
+            lockAspectRatio: true,
+            // Adjust tools: drag to move, pinch to zoom, and the bottom controls to rotate / straighten.
+            hideBottomControls: false,
+            showCropGrid: true,
+            cropGridColor: Colors.white54,
+            cropFrameColor: const Color(0xFFE5C158),
+            dimmedLayerColor: Colors.black.withOpacity(0.7),
+            initAspectRatio: CropAspectRatioPreset.square,
+          ),
+        ],
+      );
+      return cropped == null ? null : File(cropped.path);
+    } catch (_) {
+      // If the cropper itself fails, fall back to the uncropped photo rather than losing the pick.
+      return File(path);
+    }
   }
 
   /// Bottom sheet: gallery / camera / remove current photo.
@@ -190,10 +299,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
         imageQuality: 85,
       );
       if (pickedFile != null && mounted) {
-        setState(() {
-          _pickedImage = File(pickedFile.path);
-          _removeAvatar = false;
-        });
+        // One photo at a time, then a crop step; cancelling the crop keeps the old photo.
+        final cropped = await _cropAvatar(pickedFile.path);
+        if (cropped != null && mounted) {
+          setState(() {
+            _pickedImage = cropped;
+            _removeAvatar = false;
+          });
+        }
       }
     } catch (_) {
       Get.snackbar('Photo', 'Could not open the photo picker. Check the app permissions and try again.',
@@ -209,9 +322,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     setState(() => _saving = true);
     try {
       final body = <String, dynamic>{
-        'name': _fullNameController.text.trim(),
         'email': _emailController.text.trim(),
-        'dob': _dobToApi(_dobController.text),
         'occupation': _occupationController.text.trim(),
         'companyName': _companyNameController.text.trim(),
         'jobRole': _jobRoleController.text.trim(),
@@ -220,10 +331,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
         'location': _locationController.text.trim(), // empty = hidden on Home
         'interests': _selectedInterests.toList(),
       };
+      // Name and date of birth are optional here: when left blank, the saved ones simply stay as they are.
+      if (_fullNameController.text.trim().isNotEmpty) body['name'] = _fullNameController.text.trim();
+      if (_dobController.text.trim().isNotEmpty) body['dob'] = _dobToApi(_dobController.text);
       if (_pickedImage != null) {
         body['avatar'] = await Api.uploadMedia(_pickedImage!.path);
       } else if (_removeAvatar) {
         body['avatar'] = '';
+      }
+      if (_pickedCover != null) {
+        body['coverImage'] = await Api.uploadMedia(_pickedCover!.path);
+      } else if (_removeCover) {
+        body['coverImage'] = '';
       }
       await Api.updateProfile(body);
       Get.back();
@@ -240,8 +359,115 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
   }
 
+  // ---------------------------------------------------------------- unsaved changes guard
+  /// Snapshot of everything the user can change on this screen.
+  String _baseline = '';
+
+  String _signature() => [
+        _fullNameController.text.trim(),
+        _emailController.text.trim(),
+        _dobController.text.trim(),
+        _occupationController.text.trim(),
+        _companyNameController.text.trim(),
+        _jobRoleController.text.trim(),
+        _jobDesignationController.text.trim(),
+        _annualIncomeController.text.trim(),
+        _locationController.text.trim(),
+        (_selectedInterests.toList()..sort()).join(','),
+        _pickedImage?.path ?? '',
+        _removeAvatar,
+        _pickedCover?.path ?? '',
+        _removeCover,
+      ].join('\u0001');
+
+  bool get _isDirty => !_saving && _signature() != _baseline;
+
+  /// Back arrow / system back: leave straight away when nothing changed, otherwise ask first.
+  Future<void> _onBackPressed() async {
+    if (!_isDirty) {
+      Get.back();
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final discard = await Get.bottomSheet<bool>(
+      Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF1E1E1E),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white38, borderRadius: BorderRadius.circular(2))),
+                const SizedBox(height: 20),
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(color: const Color(0xFFFFA000).withOpacity(0.15), shape: BoxShape.circle),
+                  child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFFFA000), size: 30),
+                ),
+                const SizedBox(height: 16),
+                const Text('Discard changes?', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                const Text(
+                  'You have unsaved changes. If you go back now, they will be lost.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.35),
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Get.back(result: false),
+                        child: Container(
+                          height: 46,
+                          decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(23)),
+                          alignment: Alignment.center,
+                          child: const Text('Keep editing', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Get.back(result: true),
+                        child: Container(
+                          height: 46,
+                          decoration: BoxDecoration(color: const Color(0xFFE53935), borderRadius: BorderRadius.circular(23)),
+                          alignment: Alignment.center,
+                          child: const Text('Discard', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (discard == true) Get.back();
+  }
+
   @override
   Widget build(BuildContext context) {
+    // canPop is always false so the system back button / gesture goes through the same check as the arrow.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBackPressed();
+      },
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
         image: DecorationImage(
@@ -256,7 +482,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         elevation: 0,
         leadingWidth: 58,
         leading: GestureDetector(
-          onTap: () => Get.back(),
+          onTap: _onBackPressed,
           child: Padding(
             padding: const EdgeInsets.only(left: 16),
             child: Container(
@@ -314,6 +540,51 @@ class _EditProfilePageState extends State<EditProfilePage> {
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
+            // Cover photo (the banner at the top of the profile)
+            GestureDetector(
+              onTap: _pickCover,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: SizedBox(
+                  height: 120,
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_pickedCover != null)
+                        Image.file(_pickedCover!, fit: BoxFit.cover)
+                      else
+                        AppImage(
+                          (_removeCover || _coverUrl.isEmpty) ? 'assets/explore/club7.jpg' : _coverUrl,
+                          fit: BoxFit.cover,
+                        ),
+                      Container(color: Colors.black.withOpacity(0.28)),
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.6),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.camera_alt, color: Colors.white, size: 15),
+                              SizedBox(width: 6),
+                              Text('Change cover photo', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ).heroEntrance(delay: Motion.staggerStep),
+            const SizedBox(height: 16),
             Center(
               child: Stack(
                 alignment: Alignment.bottomRight,
@@ -371,9 +642,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           _fullNameController,
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return "Please enter your Full Name";
-                            }
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             if (value.trim().length < 3) {
                               return "Full Name must be at least 3 characters";
                             }
@@ -386,6 +655,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         _buildTextField(
                           "Email Address",
                           _emailController,
+                          required: true,
                           keyboardType: TextInputType.emailAddress,
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
@@ -405,7 +675,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           _occupationController,
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) return "Please enter Occupation";
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
                             return null;
                           },
@@ -415,7 +685,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           _companyNameController,
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) return "Please enter Company Name";
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
                             return null;
                           },
@@ -425,7 +695,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           _jobRoleController,
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) return "Please enter Job Role";
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
                             return null;
                           },
@@ -435,7 +705,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           _jobDesignationController,
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) return "Please enter Job Designation";
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value)) return "Only letters and spaces are allowed";
                             return null;
                           },
@@ -449,9 +719,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             LengthLimitingTextInputFormatter(8),
                           ],
                           validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return "Please enter your Annual Income";
-                            }
+                            if (value == null || value.trim().isEmpty) return null; // optional
                             final regex = RegExp(r'^[0-9]+$');
                             if (!regex.hasMatch(value.trim())) {
                               return "Enter a valid income amount";
@@ -463,6 +731,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           "Location (optional)",
                           _locationController,
                           inputFormatters: [LengthLimitingTextInputFormatter(60)],
+                          validator: (_) => null,
                         ),
                         const SizedBox(height: 2),
                         _buildInterestsSection(),
@@ -520,14 +789,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
     String? Function(String?)? validator,
     TextInputType keyboardType = TextInputType.text,
     List<TextInputFormatter>? inputFormatters,
+    bool required = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
+          Text.rich(
+            TextSpan(
+              text: label,
+              children: [
+                if (required) const TextSpan(text: ' *', style: TextStyle(color: Color(0xFFE5C158))),
+              ],
+            ),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 12,
@@ -669,9 +944,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               ),
             ),
             validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return "Please enter your date of birth";
-              }
+              if (value == null || value.trim().isEmpty) return null; // optional
               final regex = RegExp(
                 r'^(0[1-9]|[12][0-9]|3[01])-(0[1-9]|1[0-2])-\d{4}$',
               );
@@ -711,7 +984,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
-              "Your number",
+              "Your number *",
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 12,
@@ -722,6 +995,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           IntlPhoneField(
             controller: _numberController,
             readOnly: true,
+            validator: (_) => _numberController.text.trim().isEmpty ? 'Mobile number is required' : null,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             dropdownTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
             dropdownIcon: const Icon(Icons.arrow_drop_down, color: Colors.white),
@@ -789,10 +1063,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     return FormField<Set<String>>(
       initialValue: _selectedInterests,
       validator: (value) {
-        if (_selectedInterests.isEmpty) {
-          return "Please select at least one interest";
-        }
-        return null;
+        return null; // interests are optional
       },
       builder: (FormFieldState<Set<String>> state) {
         return Column(

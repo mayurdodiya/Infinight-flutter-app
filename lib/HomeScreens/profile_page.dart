@@ -23,6 +23,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:login/HomeScreens/wishlist_page.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
+import 'package:login/SocialScreens/follow_list_page.dart';
+import 'package:login/Utils/profile_refresh.dart';
 import 'package:login/Services/api.dart';
 import 'package:login/Services/api_client.dart';
 import 'package:login/Services/session.dart';
@@ -48,7 +50,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage>
     with SingleTickerProviderStateMixin {
   late UserProfileModel profile;
-  int tabIndex = 0; // 0: POSTS, 1: REELS, 2: TAGGED/SAVED
+  int tabIndex = 0; // single tab now: POSTS (photos + videos together)
 
   bool isFollowing = false;
   late int currentFollowersCount;
@@ -80,7 +82,13 @@ class _ProfilePageState extends State<ProfilePage>
     isFollowing = profile.isFollowing;
     if (widget.userProfile == null && widget.isCurrentUser) {
       _loadOwnProfile();
+      // Reload quietly whenever my posts change (new post, delete, caption edit) - even while this tab is hidden.
+      ProfileRefresh.version.addListener(_onProfileChanged);
     }
+  }
+
+  void _onProfileChanged() {
+    if (mounted) _loadOwnProfile();
   }
 
   Future<void> _loadOwnProfile() async {
@@ -105,6 +113,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   @override
   void dispose() {
+    ProfileRefresh.version.removeListener(_onProfileChanged);
     super.dispose();
   }
 
@@ -484,8 +493,10 @@ class _ProfilePageState extends State<ProfilePage>
       ),
       child: Scaffold(
         backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: true,
         appBar: _buildAppBar(isOwn),
         body: SafeArea(
+          top: false,
           bottom: false,
         child: Column(
           children: [
@@ -500,8 +511,7 @@ class _ProfilePageState extends State<ProfilePage>
                         _buildIdentityBlock().entrance(index: 1),
                         _buildStatsRow().entrance(index: 2),
                         _buildActionButtons(isOwn).entrance(index: 3),
-                        if (isOwn) _buildMonthlyStatsCard().entrance(index: 4),
-                        if (isOwn) _buildRecentNightsSection().entrance(index: 5),
+                        // "This month" stats card and "Recent nights" row are hidden on purpose.
                         _buildHighlightsRow(isOwn).entrance(index: 6),
                         const SizedBox(height: 10),
                       ],
@@ -537,6 +547,16 @@ class _ProfilePageState extends State<ProfilePage>
     ));
   }
 
+  /// A white icon on a dark round chip, so it stays readable on top of any cover photo.
+  Widget _overCoverIcon(IconData icon, {double size = 22}) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(color: Colors.black.withOpacity(0.45), shape: BoxShape.circle),
+      child: Icon(icon, color: Colors.white, size: size),
+    );
+  }
+
   PreferredSizeWidget _buildAppBar(bool isOwn) {
     return AppBar(
       backgroundColor: Colors.transparent,
@@ -544,41 +564,21 @@ class _ProfilePageState extends State<ProfilePage>
       centerTitle: false,
       automaticallyImplyLeading: false,
       titleSpacing: 0,
-      title: Row(
-        children: [
-          if (widget.showBackButton)
-            IconButton(
-              icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: Colors.white,
-                size: 20,
+      // No username here any more: the cover photo runs behind the bar and the buttons float on top of it.
+      leadingWidth: 56,
+      leading: (widget.showBackButton || !isOwn)
+          ? Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: IconButton(
+                icon: _overCoverIcon(Icons.arrow_back_ios_new_rounded, size: 18),
+                onPressed: () => Get.back(),
               ),
-              onPressed: () => Get.back(),
-            ),
-          if (!widget.showBackButton && !isOwn)
-            IconButton(
-              icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-              onPressed: () => Get.back(),
-            ),
-          if (widget.showBackButton && !isOwn) const SizedBox(width: 8),
-          Text(
-            profile.username.replaceAll('_', ' ').split(' ').map((str) => str.isNotEmpty ? '${str[0].toUpperCase()}${str.substring(1).toLowerCase()}' : '').join(' '),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
+            )
+          : null,
       actions: isOwn
           ? [
               PopupMenuButton<String>(
-                icon: const Icon(Icons.menu, color: Colors.white, size: 28),
+                icon: _overCoverIcon(Icons.menu),
                 color: const Color(0xFF1E1E1E),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -685,11 +685,7 @@ class _ProfilePageState extends State<ProfilePage>
             ]
           : [
               IconButton(
-                icon: const Icon(
-                  Icons.more_horiz,
-                  color: Colors.white,
-                  size: 26,
-                ),
+                icon: _overCoverIcon(Icons.more_horiz),
                 onPressed: () {
                   Share.share(
                     "Check out @${profile.username}'s profile on Login VIP Network!",
@@ -712,29 +708,31 @@ class _ProfilePageState extends State<ProfilePage>
   static const double _avatarSize = 108;
 
   Widget _buildCoverAndAvatar() {
+    // The cover now also fills the area behind the status bar + the (transparent) app bar,
+    // so everything below keeps exactly the same position as before.
+    final double top = MediaQuery.of(context).padding.top + kToolbarHeight;
     return SizedBox(
-      height: _coverHeight + _avatarSize / 2,
+      height: top + _coverHeight + _avatarSize / 2,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
           ClipRRect(
             borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-            child: Image.asset(
-              // Rooftop skyline shot instead of the same club1.jpg used
-              // as the fallback poster elsewhere in the app.
-              'assets/explore/club7.jpg',
+            // The user's own cover photo when they picked one, otherwise the default rooftop banner.
+            child: AppImage(
+              profile.coverImage.isNotEmpty ? profile.coverImage : 'assets/explore/club7.jpg',
               width: double.infinity,
-              height: _coverHeight,
+              height: top + _coverHeight,
               fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
+              alignment: profile.coverImage.isNotEmpty ? Alignment.center : Alignment.topCenter,
             ),
           ),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            height: _coverHeight,
+            height: top + _coverHeight,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -756,7 +754,7 @@ class _ProfilePageState extends State<ProfilePage>
           const Positioned(top: 44, right: 90, child: _Twinkle(delayMs: 700, small: true)),
           const Positioned(top: 24, left: 56, child: _Twinkle(delayMs: 1400)),
           Positioned(
-            top: _coverHeight - _avatarSize / 2,
+            top: top + _coverHeight - _avatarSize / 2,
             child: TapScale(
               onTap: () => _openStoryViewer(context),
               child: SizedBox(
@@ -783,7 +781,8 @@ class _ProfilePageState extends State<ProfilePage>
                         // Own profile: tap the picture to open your status (Edit profile is in the menu).
                         onTap: widget.isCurrentUser ? () => openMyStatus() : null,
                         child: UserAvatar(
-                          size: _avatarSize - 30,
+                          // Photo fills the ring: only a thin (~4px) black border is left around it.
+                          size: _avatarSize - 18,
                           src: profile.userAvatar,
                           name: profile.fullName.isNotEmpty ? profile.fullName : profile.username,
                         ),
@@ -885,7 +884,7 @@ class _ProfilePageState extends State<ProfilePage>
       runSpacing: 8,
       children: [
         _buildTierBadge(),
-        _buildStreakBadge(),
+        // The "N-night streak" badge is hidden on purpose (it showed the night count).
       ],
     );
   }
@@ -999,6 +998,22 @@ class _ProfilePageState extends State<ProfilePage>
   // 4-column stats row (adds "Nights" to the original Posts/Followers/
   // Following) with thin dividers, matching the reference layout.
   // ------------------------------------------------------------------
+  /// Opens the Followers / Following list of this profile (0 = Followers, 1 = Following).
+  Future<void> _openFollowList(int tab) async {
+    var id = profile.userId;
+    if (id.isEmpty && widget.isCurrentUser) {
+      final u = Session.user;
+      id = (u?['id'] ?? u?['_id'] ?? '').toString();
+    }
+    if (id.isEmpty) return; // local-only demo profile: nothing to load
+    await Get.to(
+      () => FollowListPage(userId: id, username: profile.username, initialTab: tab),
+      transition: Transition.rightToLeftWithFade,
+    );
+    // Follows may have changed in the list: refresh my own numbers.
+    if (mounted && widget.userProfile == null && widget.isCurrentUser) _loadOwnProfile();
+  }
+
   Widget _buildStatsRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
@@ -1012,26 +1027,26 @@ class _ProfilePageState extends State<ProfilePage>
           ),
           _statDivider(),
           Expanded(
-            child: _CountUpStat(
-              target: currentFollowersCount,
-              label: "Followers",
-              formatter: _formatFollowerCount,
+            child: TapScale(
+              onTap: () => _openFollowList(0),
+              child: _CountUpStat(
+                target: currentFollowersCount,
+                label: "Followers",
+                formatter: _formatFollowerCount,
+              ),
             ),
           ),
           _statDivider(),
           Expanded(
-            child: _CountUpStat(
-              target: int.tryParse(profile.followingCount) ?? 0,
-              label: "Following",
+            child: TapScale(
+              onTap: () => _openFollowList(1),
+              child: _CountUpStat(
+                target: int.tryParse(profile.followingCount) ?? 0,
+                label: "Following",
+              ),
             ),
           ),
-          _statDivider(),
-          Expanded(
-            child: _CountUpStat(
-              target: int.tryParse(profile.nightsCount) ?? 0,
-              label: "Nights",
-            ),
-          ),
+          // "Nights" stat is hidden on purpose (kept out of the profile).
         ],
       ),
     );
@@ -1500,7 +1515,7 @@ class _ProfilePageState extends State<ProfilePage>
   Widget _buildTabBar() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final slot = constraints.maxWidth / 2;
+        final slot = constraints.maxWidth; // one tab = the full width
         return SizedBox(
           height: 50,
           child: Stack(
@@ -1508,12 +1523,13 @@ class _ProfilePageState extends State<ProfilePage>
               AnimatedPositioned(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
-                left: slot * tabIndex,
+                left: (slot - 64) / 2, // short pill centred under the label
                 bottom: 0,
-                width: slot,
-                height: 2,
+                width: 64,
+                height: 3,
                 child: Container(
                   decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3),
                     gradient: const LinearGradient(
                       colors: [Color(0xFFF7E7A8), Color(0xFFE5C158), Color(0xFFB38728)],
                     ),
@@ -1533,17 +1549,24 @@ class _ProfilePageState extends State<ProfilePage>
                       onTap: () => setState(() => tabIndex = 0),
                       child: SizedBox(
                         height: 50,
-                        child: Center(child: _tabIcon(Icons.grid_on_rounded, tabIndex == 0)),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: TapScale(
-                      onTap: () => setState(() => tabIndex = 1),
-                      child: SizedBox(
-                        height: 50,
-                        child: Center(
-                            child: _tabIcon(Icons.video_library_rounded, tabIndex == 1)),
+                        child: const Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.grid_view_rounded, color: Color(0xFFE5C158), size: 18),
+                              SizedBox(width: 8),
+                              Text(
+                                'POSTS',
+                                style: TextStyle(
+                                  color: Color(0xFFE5C158),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.6,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1574,9 +1597,8 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _buildTabContent() {
-    if (tabIndex == 0) return _buildPostsGrid();
-    if (tabIndex == 1) return _buildReelsGrid();
-    return _buildSavedEventsList();
+    // Photos and videos are one list (a video post shows a play icon in its corner).
+    return _buildPostsGrid();
   }
 
   Widget _emptyTabSliver(String text) {

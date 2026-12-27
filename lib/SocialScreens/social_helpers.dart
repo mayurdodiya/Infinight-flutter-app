@@ -7,6 +7,7 @@ import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/new_story_page.dart';
 import 'package:login/SocialScreens/user_story_page.dart';
 import 'package:login/Utils/seen_stories.dart';
+import 'package:login/Utils/profile_refresh.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
 
 /// Small helpers shared by the social screens (feed, comments, likes, stories).
@@ -137,6 +138,7 @@ Future<String?> editPostCaption(String postId, String current) async {
   );
   controller.dispose();
   if (result != null) {
+    ProfileRefresh.bump();
     Get.snackbar('Post updated', 'Your caption has been saved.',
         snackPosition: SnackPosition.BOTTOM, backgroundColor: Colors.black87, colorText: Colors.white, margin: const EdgeInsets.all(10));
   }
@@ -318,6 +320,7 @@ Future<bool> _confirmDeleteSheet({
     enableDrag: true,
   );
   if (ok == true) {
+    if (doneTitle == 'Post deleted') ProfileRefresh.bump();
     Get.snackbar(doneTitle, doneBody,
         snackPosition: SnackPosition.BOTTOM, backgroundColor: Colors.black87, colorText: Colors.white, margin: const EdgeInsets.all(10));
   }

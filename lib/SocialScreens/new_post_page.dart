@@ -10,6 +10,7 @@ import 'package:login/Services/api.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/motion.dart';
+import 'package:login/Utils/profile_refresh.dart';
 
 class NewPostPage extends StatefulWidget {
   const NewPostPage({super.key});
@@ -87,6 +88,7 @@ class _NewPostPageState extends State<NewPostPage> {
         media: media,
         venueId: (venueId == null || venueId.isEmpty) ? null : venueId,
       );
+      ProfileRefresh.bump(); // the Profile tab reloads so the new post is there when the user opens it
       if (!mounted) return;
       Get.back();
       Get.snackbar(
