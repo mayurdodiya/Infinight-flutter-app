@@ -201,14 +201,53 @@ class _EditProfilePageState extends State<EditProfilePage> {
         imageQuality: 85,
       );
       if (f != null && mounted) {
-        setState(() {
-          _pickedCover = File(f.path);
-          _removeCover = false;
-        });
+        // Crop step; cancelling it keeps the current cover.
+        final cropped = await _cropCover(f.path);
+        if (cropped != null && mounted) {
+          setState(() {
+            _pickedCover = cropped;
+            _removeCover = false;
+          });
+        }
       }
     } catch (_) {
       Get.snackbar('Cover photo', 'Could not open the photo picker. Check the app permissions and try again.',
           snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    }
+  }
+
+  /// Lets the user crop the picked cover photo to the banner shape (wide rectangle, about 16:10 like the
+  /// banner on the Profile tab). Returns null when they cancel.
+  Future<File?> _cropCover(String path) async {
+    try {
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: path,
+        aspectRatio: const CropAspectRatio(ratioX: 16, ratioY: 10),
+        maxWidth: 1600,
+        maxHeight: 1000,
+        compressQuality: 85,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Crop cover photo',
+            toolbarColor: const Color(0xFF121212),
+            toolbarWidgetColor: Colors.white,
+            backgroundColor: Colors.black,
+            activeControlsWidgetColor: const Color(0xFFE5C158),
+            cropStyle: CropStyle.rectangle,
+            lockAspectRatio: true,
+            // Adjust tools: drag to move, pinch to zoom, bottom controls to rotate / straighten.
+            hideBottomControls: false,
+            showCropGrid: true,
+            cropGridColor: Colors.white54,
+            cropFrameColor: const Color(0xFFE5C158),
+            dimmedLayerColor: Colors.black.withOpacity(0.7),
+          ),
+        ],
+      );
+      return cropped == null ? null : File(cropped.path);
+    } catch (_) {
+      // If the cropper itself fails, fall back to the uncropped photo rather than losing the pick.
+      return File(path);
     }
   }
 
