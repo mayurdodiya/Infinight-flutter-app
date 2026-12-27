@@ -52,6 +52,12 @@ class Api {
     return res;
   }
 
+  /// Permanently deletes the signed-in account (DELETE /user/profile), then signs out locally.
+  static Future<void> deleteAccount() async {
+    await _c.delete('/user/profile');
+    await Session.clear();
+  }
+
   static Future<void> logout() async {
     try {
       await _c.post('/auth/logout');

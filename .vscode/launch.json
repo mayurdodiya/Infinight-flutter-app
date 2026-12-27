@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Infinight (live EC2 server)",
+      "request": "launch",
+      "type": "dart",
+      "args": ["--dart-define=API_BASE_URL=http://13.204.62.88:3005/api"]
+    },
+    {
+      "name": "Infinight (backend on this PC, emulator)",
+      "request": "launch",
+      "type": "dart",
+      "args": ["--dart-define=API_BASE_URL=http://10.0.2.2:3005/api"]
+    },
+    {
+      "name": "Infinight (code default / dev tunnel)",
+      "request": "launch",
+      "type": "dart"
+    }
+  ]
+}

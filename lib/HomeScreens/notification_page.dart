@@ -5,8 +5,20 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../Controller/notification_controller.dart';
 import '../Models/notification_model.dart';
 
-class NotificationPage extends StatelessWidget {
+class NotificationPage extends StatefulWidget {
   const NotificationPage({super.key});
+
+  @override
+  State<NotificationPage> createState() => _NotificationPageState();
+}
+
+class _NotificationPageState extends State<NotificationPage> {
+  @override
+  void initState() {
+    super.initState();
+    // The controller is created once at app start; refetch so opening the page always shows new activity.
+    Get.put(NotificationController()).getNotifications();
+  }
 
   @override
   Widget build(BuildContext context) {

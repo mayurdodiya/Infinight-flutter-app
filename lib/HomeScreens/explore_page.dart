@@ -6,6 +6,7 @@ import 'package:login/Services/session.dart';
 import 'package:login/VenueScreens/venue_data_page.dart';
 
 import '../Utils/app_image.dart';
+import '../Utils/user_avatar.dart';
 import '../Utils/app_theme.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
@@ -141,10 +142,10 @@ class _ExplorePageState extends State<ExplorePage> {
                 shape: BoxShape.circle,
                 gradient: AppTheme.goldGradient,
               ),
-              child: CircleAvatar(
+              child: UserAvatar(
                 radius: 20,
-                backgroundImage: appImageProvider(
-                    dstr(Session.user?['avatar'], 'assets/home/advaith.jpg')),
+                src: dstr(Session.user?['avatar']),
+                name: dstr(Session.user?['name'], dstr(Session.user?['username'])),
               ),
             ),
             const SizedBox(width: 12),

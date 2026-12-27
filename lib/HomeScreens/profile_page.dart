@@ -26,6 +26,7 @@ import 'package:login/Services/api.dart';
 import 'package:login/Services/api_client.dart';
 import 'package:login/Services/session.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/user_avatar.dart';
 
 class ProfilePage extends StatefulWidget {
   final UserProfileModel? userProfile;
@@ -187,6 +188,35 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
+
+  Future<void> _confirmDeleteAccount() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('Delete account?', style: TextStyle(color: Colors.white)),
+        content: const Text(
+          'This permanently deletes your Infinight Club account and the data linked to it. This cannot be undone.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await Api.deleteAccount();
+      Get.offAll(() => const GetStartedScreen(), transition: Transition.fadeIn);
+    } catch (e) {
+      Get.snackbar('Delete account', e is ApiException ? e.message : 'Could not delete your account. Please try again.',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
+    }
+  }
 
   void _confirmLogout() {
     showModalBottomSheet(
@@ -360,6 +390,13 @@ class _ProfilePageState extends State<ProfilePage>
                   // Tab content is a sliver in the SAME scroll view (no nested
                   // scrollable), so scrolling back up always reaches the header.
                   _buildTabContent(),
+                  // Breathing room under the last row so it can scroll clear of the floating bottom
+                  // menu bar (shown only when this page is the Profile tab, not when pushed).
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: (widget.showBackButton ? 24.0 : 130.0) + MediaQuery.of(context).padding.bottom,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -422,6 +459,8 @@ class _ProfilePageState extends State<ProfilePage>
                     Get.to(() => const MyPlanPage(), transition: Transition.rightToLeft);
                   } else if (value == 'logout') {
                     _confirmLogout();
+                  } else if (value == 'delete_account') {
+                    _confirmDeleteAccount();
                   }
                 },
                 itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
@@ -451,6 +490,22 @@ class _ProfilePageState extends State<ProfilePage>
                           'WISHLIST',
                           style: TextStyle(
                             color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'delete_account',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 20),
+                        SizedBox(width: 12),
+                        Text(
+                          'DELETE ACCOUNT',
+                          style: TextStyle(
+                            color: Colors.redAccent,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -572,15 +627,18 @@ class _ProfilePageState extends State<ProfilePage>
                       ),
                     ),
                     AutoFlippingAvatar(
-                      child: Container(
-                        width: _avatarSize - 30,
-                        height: _avatarSize - 30,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          image: DecorationImage(
-                            image: appImageProvider(profile.userAvatar),
-                            fit: BoxFit.cover,
-                          ),
+                      child: GestureDetector(
+                        // Own profile: tap the picture to change it.
+                        onTap: widget.isCurrentUser
+                            ? () async {
+                                await Get.to(() => EditProfilePage(profile: profile));
+                                if (mounted && widget.userProfile == null) _loadOwnProfile();
+                              }
+                            : null,
+                        child: UserAvatar(
+                          size: _avatarSize - 30,
+                          src: profile.userAvatar,
+                          name: profile.fullName.isNotEmpty ? profile.fullName : profile.username,
                         ),
                       ),
                     ),
@@ -1908,11 +1966,10 @@ class _PostDetailDialogState extends State<PostDetailDialog> {
               ),
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
                     radius: 18,
-                    backgroundImage: appImageProvider(
-                      widget.authorProfile.userAvatar,
-                    ),
+                    src: widget.authorProfile.userAvatar,
+                    name: widget.authorProfile.fullName.isNotEmpty ? widget.authorProfile.fullName : widget.authorProfile.username,
                   ),
                   const SizedBox(width: 10),
                   Column(
@@ -2264,11 +2321,10 @@ class _ReelViewerDialogState extends State<ReelViewerDialog> {
                               children: [
                                 Row(
                                   children: [
-                                    CircleAvatar(
+                                    UserAvatar(
                                       radius: 16,
-                                      backgroundImage: appImageProvider(
-                                        widget.authorProfile.userAvatar,
-                                      ),
+                                      src: widget.authorProfile.userAvatar,
+                                      name: widget.authorProfile.fullName.isNotEmpty ? widget.authorProfile.fullName : widget.authorProfile.username,
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
@@ -2474,7 +2530,7 @@ class _FeedVideoPlayerState extends State<FeedVideoPlayer> {
     }
 
     if (widget.videoUrl.startsWith('http')) {
-      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+      _controller = VideoPlayerController.networkUrl(Uri.parse(fixMediaUrl(widget.videoUrl)))
         ..initialize().then((_) => onInit()).catchError((e) {
           if (mounted) {
             _hasError.value = true;

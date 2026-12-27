@@ -512,7 +512,7 @@ class _OfferPageState extends State<OfferPage> {
                     body: Center(
                       child: InteractiveViewer(
                         child: Hero(
-                          tag: offer["image"]!,
+                          tag: offer["image"]!.isEmpty ? UniqueKey() : offer["image"]!,
                           child: AppImage(
                             offer["image"],
                             fit: BoxFit.contain,
@@ -525,7 +525,7 @@ class _OfferPageState extends State<OfferPage> {
                 );
               },
               child: Hero(
-                tag: offer["image"]!,
+                tag: offer["image"]!.isEmpty ? UniqueKey() : offer["image"]!,
                 child: AppImage(
                   offer["image"],
                   width: double.infinity,

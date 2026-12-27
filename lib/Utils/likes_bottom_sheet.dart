@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:login/Services/api.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'app_image.dart';
+import 'user_avatar.dart';
 import 'motion.dart';
 
 class LikeUserItem {
@@ -309,10 +310,10 @@ class _LikesBottomSheetState extends State<LikesBottomSheet> {
                     : null,
                 color: Colors.white24,
               ),
-              child: CircleAvatar(
+              child: UserAvatar(
                 radius: 22,
-                backgroundColor: Colors.white12,
-                backgroundImage: appImageProvider(user.userAvatar),
+                src: user.userAvatar,
+                name: user.fullName.isNotEmpty ? user.fullName : user.username,
               ),
             ),
           ),

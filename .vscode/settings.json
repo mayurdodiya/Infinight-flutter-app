@@ -1,0 +1,6 @@
+{
+  "dart.flutterSdkPath": "D:\\devtools\\flutter",
+  "dart.sdkPath": "D:\\devtools\\flutter\\bin\\cache\\dart-sdk",
+  "dart.hotReloadOnSave": "all",
+  "terminal.integrated.env.windows": { "JAVA_HOME": "D:\\jdk-21.0.13.1+2" }
+}

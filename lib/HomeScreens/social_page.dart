@@ -10,6 +10,8 @@ import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/new_post_page.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/fit_post_image.dart';
+import 'package:login/Utils/user_avatar.dart';
 import 'package:login/Utils/pinch_zoom.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
@@ -467,13 +469,15 @@ class _SocialPageState extends State<SocialPage> {
                       Container(
                         width: 65,
                         height: 65,
+                        padding: const EdgeInsets.all(1),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white.withOpacity(0.2), width: 1),
-                          image: DecorationImage(
-                            image: appImageProvider(myAvatar),
-                            fit: BoxFit.cover,
-                          ),
+                        ),
+                        child: UserAvatar(
+                          size: 61,
+                          src: myAvatar,
+                          name: (Session.user?['name'] ?? Session.user?['username'] ?? '').toString(),
                         ),
                       ),
                       Positioned(
@@ -527,14 +531,15 @@ class _SocialPageState extends State<SocialPage> {
                     child: Container(
                       width: 60,
                       height: 60,
-                      decoration: BoxDecoration(
+                      padding: const EdgeInsets.all(2),
+                      decoration: const BoxDecoration(
                         shape: BoxShape.circle,
                         color: Colors.black,
-                        border: Border.all(color: Colors.black, width: 2),
-                        image: DecorationImage(
-                          image: appImageProvider(post["userAvatar"]?.toString()),
-                          fit: BoxFit.cover,
-                        ),
+                      ),
+                      child: UserAvatar(
+                        size: 56,
+                        src: post["userAvatar"]?.toString(),
+                        name: post["username"]?.toString(),
                       ),
                     ),
                   ),
@@ -950,11 +955,15 @@ class _PostWidgetState extends State<PostWidget> {
                                   child: Container(
                                     height: Get.width/8,
                                     width: Get.width/8,
-                                    decoration: BoxDecoration(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: const BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: Colors.white,
-                                      border: Border.all(color: Colors.black, width: 2),
-                                      image: DecorationImage(image: appImageProvider(widget.userAvatar), fit: BoxFit.cover)
+                                      color: Colors.black,
+                                    ),
+                                    child: UserAvatar(
+                                      size: Get.width/8 - 4,
+                                      src: widget.userAvatar,
+                                      name: widget.username,
                                     ),
                                   ),
                                 ),
@@ -1017,7 +1026,7 @@ class _PostWidgetState extends State<PostWidget> {
                         } else {
                           return SizedBox(
                             width: double.infinity,
-                            child: PinchZoom(child: AppImage(media["url"]?.toString(), fit: BoxFit.cover)),
+                            child: PinchZoom(child: FitPostImage(media["url"]?.toString())),
                           );
                         }
                       }).toList(),
@@ -1237,7 +1246,7 @@ class _FeedVideoPlayerState extends State<FeedVideoPlayer> {
     _isInitializing = true;
 
     final controller = widget.videoUrl.startsWith('http')
-        ? VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+        ? VideoPlayerController.networkUrl(Uri.parse(fixMediaUrl(widget.videoUrl)))
         : VideoPlayerController.asset(widget.videoUrl);
     _controller = controller..addListener(_videoListener);
 

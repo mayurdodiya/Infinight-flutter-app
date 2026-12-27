@@ -13,6 +13,8 @@ import 'package:login/SocialScreens/user_story_page.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/Utils/likes_bottom_sheet.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/fit_post_image.dart';
+import 'package:login/Utils/user_avatar.dart';
 import 'package:login/Utils/pinch_zoom.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:share_plus/share_plus.dart';
@@ -166,10 +168,10 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 14.0),
-              child: CircleAvatar(
+              child: UserAvatar(
                 radius: 17,
-                backgroundColor: Colors.white12,
-                backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
+                src: widget.authorProfile.userAvatar,
+                name: widget.authorProfile.fullName.isNotEmpty ? widget.authorProfile.fullName : widget.authorProfile.username,
               ),
             ),
           ],
@@ -389,10 +391,10 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                             end: Alignment.topRight,
                           ),
                         ),
-                        child: CircleAvatar(
+                        child: UserAvatar(
                           radius: 17,
-                          backgroundColor: Colors.white12,
-                          backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
+                          src: widget.authorProfile.userAvatar,
+                          name: widget.authorProfile.fullName.isNotEmpty ? widget.authorProfile.fullName : widget.authorProfile.username,
                         ),
                       ),
                     ),
@@ -484,10 +486,9 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                             );
                           } else {
                             return PinchZoom(
-                              child: AppImage(
-                                media["url"]?.toString(),
-                                fit: BoxFit.cover,
+                              child: SizedBox(
                                 width: double.infinity,
+                                child: FitPostImage(media["url"]?.toString()),
                               ),
                             );
                           }

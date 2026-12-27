@@ -19,6 +19,7 @@ import 'package:video_player/video_player.dart';
 
 import '../Controller/notification_controller.dart';
 import '../Utils/app_image.dart';
+import '../Utils/user_avatar.dart';
 import '../Utils/app_theme.dart';
 import '../Utils/club_data.dart';
 import '../Utils/motion.dart';
@@ -51,6 +52,7 @@ class _HomePageState extends State<HomePage>
   final Map<String, Map<String, dynamic>> _raw = {};
   List<String> _ticker = AppConfigCache.ticker;
   bool _loading = true;
+  List<Map<String, dynamic>> _posts = [];
 
   static String _money(dynamic v) {
     final n = v is num ? v.round() : int.tryParse('$v');
@@ -70,9 +72,23 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _loadAll() async {
-    await Future.wait([_loadOffers(), _loadVenues(), _loadConfig()]);
+    await Future.wait([_loadOffers(), _loadVenues(), _loadConfig(), _loadPosts()]);
     if (mounted) setState(() => _loading = false);
   }
+
+  /// Latest real posts for the "Popular social feeds" section.
+  Future<void> _loadPosts() async {
+    try {
+      final res = await Api.feed(page: 1, limit: 3);
+      if (!mounted) return;
+      final rows = (res['data'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      setState(() => _posts = rows);
+    } catch (_) {
+      // Quiet: the venue request already reports connectivity problems.
+    }
+  }
+
+  static int _n(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
 
   Future<void> _loadConfig() async {
     await AppConfigCache.load();
@@ -329,7 +345,8 @@ class _HomePageState extends State<HomePage>
                     children: [
                       _greetingBar(),
                       _headline(),
-                      _searchRow(),
+                      // Search bar hidden on request (the _searchRow() widget is kept below, unchanged).
+                      // _searchRow(),
                       const SizedBox(height: 20),
                       _clubPassCard(),
                       const SizedBox(height: 26),
@@ -379,10 +396,10 @@ class _HomePageState extends State<HomePage>
                 shape: BoxShape.circle,
                 gradient: AppTheme.goldGradient,
               ),
-              child: CircleAvatar(
+              child: UserAvatar(
                 radius: 22,
-                backgroundImage: appImageProvider(
-                    dstr(Session.user?['avatar'], 'assets/home/advaith.jpg')),
+                src: dstr(Session.user?['avatar']),
+                name: dstr(Session.user?['name'], dstr(Session.user?['username'])),
               ),
             ),
           ),
@@ -1565,6 +1582,7 @@ class _HomePageState extends State<HomePage>
   // 8 · Social feed
   // ------------------------------------------------------------------
   Widget _socialFeedSection() {
+    if (_posts.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1580,25 +1598,31 @@ class _HomePageState extends State<HomePage>
           },
         ),
         const SizedBox(height: 14),
-        ...dummyPosts.take(3).toList().asMap().entries.map((entry) {
+        ..._posts.asMap().entries.map((entry) {
           final index = entry.key;
           final post = entry.value;
+          final author = post['author'] is Map ? Map<String, dynamic>.from(post['author'] as Map) : <String, dynamic>{};
+          final media = (post['mediaList'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
           return Padding(
             // Match the 20px inset every other Home section uses; without
             // this the feed cards ran edge-to-edge and looked misaligned.
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 15),
             child: PostWidget(
+              key: ValueKey(dstr(post['id'], 'home_post_$index')),
               index: index,
-              username: post['username'],
-              userType: post['userType'],
-              userAvatar: post['userAvatar'],
-              captionHighlight: post['captionHighlight'],
-              caption: post['caption'],
-              mediaList: post['mediaList'],
-              initialLikes: post['likes'],
-              comments: post['comments'],
-              views: post['views'],
-              timeAgo: post['timeAgo'],
+              postId: dstr(post['id']),
+              authorId: dstr(author['id']),
+              initialLiked: post['likedByMe'] == true,
+              username: dstr(post['username']),
+              userType: dstr(post['userType']),
+              userAvatar: dstr(post['userAvatar']),
+              captionHighlight: dstr(post['captionHighlight']),
+              caption: dstr(post['caption']),
+              mediaList: media,
+              initialLikes: _n(post['likes']),
+              comments: formatSocialCount(_n(post['comments'])),
+              views: formatSocialCount(_n(post['views'])),
+              timeAgo: dstr(post['timeAgo'], 'Just now'),
               isHomePage: true,
             ).heroEntrance(
               delay: Motion.staggerStep * (index > 2 ? 2 : index),

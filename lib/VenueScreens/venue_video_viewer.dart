@@ -58,7 +58,7 @@ class _VenueFullscreenVideoViewerState
   void _initPlayer() {
     if (widget.videoUrl.startsWith('http')) {
       _controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.videoUrl),
+        Uri.parse(fixMediaUrl(widget.videoUrl)),
       );
     } else {
       _controller = VideoPlayerController.asset(widget.videoUrl);
@@ -544,7 +544,7 @@ class _FullscreenVideoSlideState extends State<_FullscreenVideoSlide> {
   void _initPlayer() {
     if (widget.videoUrl.startsWith('http')) {
       _controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.videoUrl),
+        Uri.parse(fixMediaUrl(widget.videoUrl)),
       );
     } else {
       _controller = VideoPlayerController.asset(widget.videoUrl);

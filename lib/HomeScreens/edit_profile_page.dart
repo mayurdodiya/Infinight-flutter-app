@@ -9,6 +9,7 @@ import 'package:login/Services/api.dart';
 import 'package:login/Services/api_client.dart';
 import 'package:login/Services/session.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/user_avatar.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:intl_phone_field/country_picker_dialog.dart';
@@ -25,6 +26,8 @@ class EditProfilePage extends StatefulWidget {
 class _EditProfilePageState extends State<EditProfilePage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   File? _pickedImage;
+  bool _removeAvatar = false;
+  String _avatarUrl = '';
   late TextEditingController _fullNameController;
   late TextEditingController _emailController;
   late TextEditingController _dobController;
@@ -43,6 +46,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void initState() {
     super.initState();
     _fullNameController = TextEditingController(text: widget.profile.fullName);
+    _avatarUrl = widget.profile.userAvatar;
     _emailController = TextEditingController(text: "");
     _dobController = TextEditingController(text: "");
     _numberController = TextEditingController(text: "");
@@ -73,6 +77,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void _fillFrom(Map<String, dynamic> u) {
     String g(String k) => (u[k] ?? '').toString();
     final name = g('name').isNotEmpty ? g('name') : g('fullName');
+    final avatar = g('avatar').isNotEmpty ? g('avatar') : g('userAvatar');
+    if (!_removeAvatar) _avatarUrl = avatar;
     if (name.isNotEmpty) _fullNameController.text = name;
     _emailController.text = g('email');
     _dobController.text = _dobToField(u['dob']);
@@ -128,13 +134,66 @@ class _EditProfilePageState extends State<EditProfilePage> {
     super.dispose();
   }
 
+  /// Bottom sheet: gallery / camera / remove current photo.
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
+    final hasPhoto = _pickedImage != null || (_avatarUrl.isNotEmpty && !_removeAvatar);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF1B1B1B),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: Colors.white),
+              title: const Text('Choose from gallery', style: TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: Colors.white),
+              title: const Text('Take a photo', style: TextStyle(color: Colors.white)),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text('Remove photo', style: TextStyle(color: Colors.redAccent)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
       setState(() {
-        _pickedImage = File(pickedFile.path);
+        _pickedImage = null;
+        _removeAvatar = true;
       });
+      return;
+    }
+    try {
+      final pickedFile = await ImagePicker().pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        // Resize + compress on the phone: a profile photo never needs the full 12MP original.
+        maxWidth: 1080,
+        maxHeight: 1080,
+        imageQuality: 85,
+      );
+      if (pickedFile != null && mounted) {
+        setState(() {
+          _pickedImage = File(pickedFile.path);
+          _removeAvatar = false;
+        });
+      }
+    } catch (_) {
+      Get.snackbar('Photo', 'Could not open the photo picker. Check the app permissions and try again.',
+          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
     }
   }
 
@@ -158,6 +217,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
       };
       if (_pickedImage != null) {
         body['avatar'] = await Api.uploadMedia(_pickedImage!.path);
+      } else if (_removeAvatar) {
+        body['avatar'] = '';
       }
       await Api.updateProfile(body);
       Get.back();
@@ -252,11 +313,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
               child: Stack(
                 alignment: Alignment.bottomRight,
                 children: [
-                  CircleAvatar(
-                    radius: 40,
-                    backgroundImage: _pickedImage != null
-                        ? FileImage(_pickedImage!) as ImageProvider
-                        : appImageProvider(widget.profile.userAvatar),
+                  GestureDetector(
+                    onTap: _pickImage,
+                    child: _pickedImage != null
+                        ? CircleAvatar(radius: 40, backgroundImage: FileImage(_pickedImage!))
+                        : UserAvatar(
+                            radius: 40,
+                            src: _removeAvatar ? '' : _avatarUrl,
+                            name: _fullNameController.text.isNotEmpty ? _fullNameController.text : widget.profile.username,
+                          ),
                   ),
                   GestureDetector(
                     onTap: _pickImage,

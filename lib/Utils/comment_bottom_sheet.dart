@@ -5,6 +5,7 @@ import 'package:login/Services/api.dart';
 import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'app_image.dart';
+import 'user_avatar.dart';
 import 'motion.dart';
 
 class CommentItem {
@@ -93,8 +94,8 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
   bool get _live => widget.postId != null && widget.postId!.isNotEmpty;
   String get _myId => _str(Session.user?['id']);
   String get _myAvatar {
-    final a = _str(Session.user?['avatar'] ?? Session.user?['userAvatar']);
-    return a.isEmpty ? 'assets/explore/club5.jpg' : a;
+    // Empty when the user has no photo: the UI then shows their initial.
+    return _str(Session.user?['avatar'] ?? Session.user?['userAvatar']);
   }
   String get _myUsername {
     final u = _str(Session.user?['username']);
@@ -556,9 +557,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
                       onTap: () {
                         openUserProfile(userId: _str(like['id']), username: _str(like['username']));
                       },
-                      leading: CircleAvatar(
-                        backgroundColor: Colors.white12,
-                        backgroundImage: appImageProvider(_str(like['userAvatar'])),
+                      leading: UserAvatar(
+                        radius: 20,
+                        src: _str(like['userAvatar']),
+                        name: _str(like['name']).isNotEmpty ? _str(like['name']) : _str(like['username']),
                       ),
                       title: Text(like['username'], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       subtitle: Text(like['name'], style: TextStyle(color: Colors.grey[400])),
@@ -651,10 +653,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
               color: const Color(0xFF121212),
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
                     radius: 18,
-                    backgroundColor: Colors.white12,
-                    backgroundImage: appImageProvider(_myAvatar),
+                    src: _myAvatar,
+                    name: _myUsername,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -720,10 +722,10 @@ class _CommentBottomSheetState extends State<CommentBottomSheet> with SingleTick
               // Avatar
               GestureDetector(
                 onTap: () => openUserProfile(userId: comment.userId, username: comment.username),
-                child: CircleAvatar(
+                child: UserAvatar(
                   radius: isReply ? 14 : 18,
-                  backgroundColor: Colors.white12,
-                  backgroundImage: appImageProvider(comment.userAvatar),
+                  src: comment.userAvatar,
+                  name: comment.username,
                 ),
               ),
               const SizedBox(width: 12),

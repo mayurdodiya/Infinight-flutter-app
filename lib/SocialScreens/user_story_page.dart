@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:login/SocialScreens/user_profile_data.dart';
 import 'package:login/Utils/motion.dart';
 import 'package:login/Utils/app_image.dart';
+import 'package:login/Utils/user_avatar.dart';
 import 'package:login/Utils/pinch_zoom.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
@@ -291,10 +292,10 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
                                       colors: [Color(0xFFBE9D4F), Color(0xFFD91A46)],
                                     ),
                                   ),
-                                  child: CircleAvatar(
+                                  child: UserAvatar(
                                     radius: 17,
-                                    backgroundColor: Colors.white12,
-                                    backgroundImage: appImageProvider(widget.authorProfile.userAvatar),
+                                    src: widget.authorProfile.userAvatar,
+                                    name: widget.authorProfile.fullName.isNotEmpty ? widget.authorProfile.fullName : widget.authorProfile.username,
                                   ),
                                 ),
                                 const SizedBox(width: 8),

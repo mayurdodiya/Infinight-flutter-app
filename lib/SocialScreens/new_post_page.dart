@@ -28,6 +28,7 @@ class _NewPostPageState extends State<NewPostPage> {
   Map<String, dynamic>? _selectedVenue;
   List<Map<String, dynamic>> _venues = [];
   bool _posting = false;
+  String _progress = '';
 
   @override
   void initState() {
@@ -68,13 +69,17 @@ class _NewPostPageState extends State<NewPostPage> {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _posting = true;
+      _progress = '';
     });
     try {
       final media = <Map<String, dynamic>>[];
-      for (final file in _mediaList) {
+      for (var i = 0; i < _mediaList.length; i++) {
+        final file = _mediaList[i];
+        if (mounted) setState(() => _progress = 'Uploading ${i + 1} of ${_mediaList.length}…');
         final url = await Api.uploadMedia(file.path);
         media.add({'type': _isVideoPath(file.path) ? 'video' : 'image', 'url': url});
       }
+      if (mounted) setState(() => _progress = 'Publishing…');
       final venueId = _selectedVenue == null ? null : _selectedVenue!['id']?.toString();
       await Api.createPost(
         description: _captionController.text.trim(),
@@ -164,7 +169,12 @@ class _NewPostPageState extends State<NewPostPage> {
           });
         }
       } else {
-        final List<XFile> images = await _picker.pickMultiImage();
+        // Resize + compress on the phone so 6 photos upload in seconds, not minutes.
+        final List<XFile> images = await _picker.pickMultiImage(
+          maxWidth: 1920,
+          maxHeight: 1920,
+          imageQuality: 85,
+        );
         if (images.isNotEmpty) {
           setState(() {
             int availableSlots = 6 - _mediaList.length;
@@ -174,6 +184,8 @@ class _NewPostPageState extends State<NewPostPage> {
       }
     } catch (e) {
       debugPrint('Error picking media: $e');
+      Get.snackbar('Media', 'Could not open your gallery. Check the app permissions and try again.',
+          colorText: Colors.white, snackPosition: SnackPosition.BOTTOM);
     }
   }
 
@@ -364,8 +376,7 @@ class _NewPostPageState extends State<NewPostPage> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (!_mediaList[i].path.toLowerCase().endsWith('.mp4') && 
-                                  !_mediaList[i].path.toLowerCase().endsWith('.mov'))
+                              if (!_isVideoPath(_mediaList[i].path))
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
                                   child: Image.file(
@@ -447,7 +458,7 @@ class _NewPostPageState extends State<NewPostPage> {
                 SizedBox(height: Get.width/30,),
                 DropdownButtonFormField<Map<String, dynamic>>(
                   value: _selectedVenue,
-                  hint: const Text('Choose Venue', style: TextStyle(color: Colors.white54, fontSize: 14)),
+                  hint: const Text('Tag a venue (optional)', style: TextStyle(color: Colors.white54, fontSize: 14)),
                   dropdownColor: const Color(0xff222222),
                   icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white54),
                   isExpanded: true,
@@ -482,12 +493,6 @@ class _NewPostPageState extends State<NewPostPage> {
                       ),
                     ),
                   ),
-                  validator: (value) {
-                    if (value == null) {
-                      return 'Please select a venue';
-                    }
-                    return null;
-                  },
                   items: _venues.map((Map<String, dynamic> venue) {
                     return DropdownMenuItem<Map<String, dynamic>>(
                       value: venue,
@@ -551,8 +556,9 @@ class _NewPostPageState extends State<NewPostPage> {
                     ),
                   ),
                   validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return "Please enter a caption";
+                    // A caption is only required for text-only posts.
+                    if (_mediaList.isEmpty && (value == null || value.trim().isEmpty)) {
+                      return "Add a photo, a video or a caption";
                     }
                     return null;
                   },
@@ -576,10 +582,19 @@ class _NewPostPageState extends State<NewPostPage> {
                     ),
                     alignment: Alignment.center,
                     child: _posting
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(color: Colors.black87, strokeWidth: 2),
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(color: Colors.black87, strokeWidth: 2),
+                              ),
+                              if (_progress.isNotEmpty) ...[
+                                const SizedBox(width: 10),
+                                Text(_progress, style: const TextStyle(color: Colors.black87, fontSize: 13, fontWeight: FontWeight.w600)),
+                              ],
+                            ],
                           )
                         : const Text(
                             'PUBLISH POST',

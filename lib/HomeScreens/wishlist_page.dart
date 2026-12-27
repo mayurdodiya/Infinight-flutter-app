@@ -244,20 +244,9 @@ class _EventsTabView extends StatelessWidget {
             final timing = _str(event['timingLabel'] ?? event['timing']);
             return GestureDetector(
               onTap: () async {
-                await Get.to(() => EventDataPage(
-                      eventName: name,
-                      location: _str(event['location']),
-                      timing: timing,
-                      price: _str(event['price']),
-                      type: _str(event['eventType'] ?? event['type']),
-                      description: _str(event['description']),
-                      mediaList: _mediaList(event),
-                      images: images,
-                      isFavorite: true,
-                      onFavoriteToggle: (_) {
-                        if (id.isNotEmpty) c.toggle('event', id);
-                      },
-                    ));
+                // Same opener as Home/Explore: passes the id so the page loads the full event
+                // (real media, venue, menu) and toggles the wishlist itself.
+                await openEventPage(event);
                 c.load(silent: true);
               },
               child: Container(
@@ -352,22 +341,7 @@ class _VenueTabView extends StatelessWidget {
             final cats = _strList(venue['category']);
             return GestureDetector(
               onTap: () async {
-                await Get.to(() => VenueDataPage(
-                      venueName: name,
-                      location: _str(venue['location']),
-                      rating: _str(venue['rating']),
-                      price: _str(venue['price']),
-                      type: _str(venue['type'], cats.isNotEmpty ? cats.first : ''),
-                      description: _str(venue['description']),
-                      timing: _str(venue['timing'] ?? venue['timings'] ?? venue['status']),
-                      distance: _str(venue['distance']),
-                      mediaList: _mediaList(venue),
-                      images: images,
-                      isFavorite: true,
-                      onFavoriteToggle: (_) {
-                        if (id.isNotEmpty) c.toggle('venue', id);
-                      },
-                    ));
+                await openVenuePage(venue);
                 c.load(silent: true);
               },
               child: Container(

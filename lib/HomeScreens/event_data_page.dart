@@ -213,6 +213,24 @@ class _EventDataPageState extends State<EventDataPage> {
       mediaList = RxList<Map<String, dynamic>>.from(widget.mediaList!);
     } else {
       final String effectiveVideo = widget.videoUrl ?? "assets/intro.mp4";
+      if ((widget.eventId ?? '').isNotEmpty) {
+        // A real event/venue from the backend: never pad it with the demo photo set or the
+        // fake "Live Party Vibe" video. Show only what the admin uploaded; the detail fetch
+        // refreshes this list when it returns.
+        final imgs = widget.images ?? const <String>[];
+        final real = <Map<String, dynamic>>[];
+        if (imgs.isNotEmpty) real.add({"type": "image", "url": imgs[0]});
+        final v = widget.videoUrl ?? '';
+        if (v.isNotEmpty) {
+          real.add({"type": "video", "url": v, "thumbnail": imgs.isNotEmpty ? imgs[0] : '', "title": "Video"});
+        }
+        for (int i = 1; i < imgs.length; i++) {
+          real.add({"type": "image", "url": imgs[i]});
+        }
+        if (real.isEmpty) real.add({"type": "image", "url": ""});
+        mediaList = RxList<Map<String, dynamic>>.from(real);
+        return;
+      }
       final List<String> defaultImages = [
         "assets/explore/club1.jpg",
         "assets/explore/club2.jpg",
@@ -1420,7 +1438,7 @@ class _VenueHeroVideoSlideState extends State<_VenueHeroVideoSlide> {
   void _initVideo() {
     if (widget.videoUrl.startsWith('http')) {
       _controller =
-          VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+          VideoPlayerController.networkUrl(Uri.parse(fixMediaUrl(widget.videoUrl)));
     } else {
       _controller = VideoPlayerController.asset(widget.videoUrl);
     }
