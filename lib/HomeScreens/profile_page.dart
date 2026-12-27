@@ -768,9 +768,10 @@ class _ProfilePageState extends State<ProfilePage>
                     // Sized to sit just inside the thin ring's inner edge
                     // (was -22, leaving a wide black gap that made the
                     // whole ring read as thick).
+                    // Backdrop exactly the size of the photo (only matters for transparent pictures); no visible border.
                     Container(
-                      width: _avatarSize - 10,
-                      height: _avatarSize - 10,
+                      width: _avatarSize - 7,
+                      height: _avatarSize - 7,
                       decoration: const BoxDecoration(
                         shape: BoxShape.circle,
                         color: Colors.black,
@@ -781,8 +782,8 @@ class _ProfilePageState extends State<ProfilePage>
                         // Own profile: tap the picture to open your status (Edit profile is in the menu).
                         onTap: widget.isCurrentUser ? () => openMyStatus() : null,
                         child: UserAvatar(
-                          // Photo fills the ring: only a thin (~4px) black border is left around it.
-                          size: _avatarSize - 18,
+                          // Photo fills the whole ring (the ring is 2.6px thick): no black border around it.
+                          size: _avatarSize - 7,
                           src: profile.userAvatar,
                           name: profile.fullName.isNotEmpty ? profile.fullName : profile.username,
                         ),

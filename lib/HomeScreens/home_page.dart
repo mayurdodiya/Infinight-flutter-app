@@ -1796,8 +1796,9 @@ class _HomePageState extends State<HomePage>
                 ],
               ),
               child: const Center(
-                child: Icon(Icons.question_mark,
-                    color: AppTheme.gold, size: 17),
+                // Help / support icon (person with a headset) instead of a bare "?".
+                child: Icon(Icons.support_agent_rounded,
+                    color: AppTheme.gold, size: 24),
               ),
             ),
           ),
