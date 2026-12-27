@@ -22,6 +22,7 @@ import 'package:login/HomeScreens/my_plan_page.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:login/HomeScreens/wishlist_page.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/Services/api.dart';
 import 'package:login/Services/api_client.dart';
 import 'package:login/Services/session.dart';
@@ -144,12 +145,14 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
-  void _openUserPostsFeed(BuildContext context, int initialIndex) {
-    Get.to(
+  Future<void> _openUserPostsFeed(BuildContext context, int initialIndex) async {
+    await Get.to(
       () =>
           UserPostsFeedPage(authorProfile: profile, initialIndex: initialIndex),
       transition: Transition.rightToLeftWithFade,
     );
+    // The owner may have deleted posts in the viewer: refresh so the grid and post count are right.
+    if (mounted && widget.userProfile == null && widget.isCurrentUser) _loadOwnProfile();
   }
 
   void _openStoryViewer(
@@ -190,31 +193,159 @@ class _ProfilePageState extends State<ProfilePage>
 
 
   Future<void> _confirmDeleteAccount() async {
-    final ok = await showDialog<bool>(
+    var busy = false;
+    final deleted = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text('Delete account?', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'This permanently deletes your Infinight Club account and the data linked to it. This cannot be undone.',
-          style: TextStyle(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      isDismissible: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheet) {
+            Widget bullet(String t) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6, right: 10),
+                        child: Icon(Icons.circle, size: 5, color: Colors.white54),
+                      ),
+                      Expanded(child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.3))),
+                    ],
+                  ),
+                );
+            return PopScope(
+              canPop: !busy, // no swipe-away / back while the request is running
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Color(0xFF1E1E1E),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 40,
+                                height: 4,
+                                decoration: BoxDecoration(color: Colors.white38, borderRadius: BorderRadius.circular(2)),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Center(
+                              child: Container(
+                                width: 56,
+                                height: 56,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE53935).withOpacity(0.15),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFE53935), size: 30),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Center(
+                              child: Text(
+                                'Delete Account?',
+                                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            const Center(
+                              child: Text(
+                                'This permanently deletes your Infinight Club account. This cannot be undone.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white, fontSize: 14, height: 1.35),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            bullet('Your profile, photo and posts'),
+                            bullet('Your saved venues, events and posts'),
+                            bullet('Your membership and activity linked to this account'),
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TapScale(
+                                    onTap: busy ? null : () => Navigator.of(sheetContext).pop(false),
+                                    child: Container(
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(busy ? 0.05 : 0.1),
+                                        borderRadius: BorderRadius.circular(23),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        'Cancel',
+                                        style: TextStyle(color: busy ? Colors.white38 : Colors.white, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TapScale(
+                                    onTap: busy
+                                        ? null
+                                        : () async {
+                                            setSheet(() => busy = true);
+                                            try {
+                                              await Api.deleteAccount();
+                                              if (sheetContext.mounted) Navigator.of(sheetContext).pop(true);
+                                            } catch (e) {
+                                              setSheet(() => busy = false);
+                                              Get.snackbar(
+                                                'Delete account',
+                                                e is ApiException ? e.message : 'Could not delete your account. Please try again.',
+                                                snackPosition: SnackPosition.BOTTOM,
+                                                colorText: Colors.white,
+                                                backgroundColor: Colors.black87,
+                                              );
+                                            }
+                                          },
+                                    child: Container(
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE53935).withOpacity(busy ? 0.6 : 1),
+                                        borderRadius: BorderRadius.circular(23),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: busy
+                                          ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                            )
+                                          : const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
-    if (ok != true) return;
-    try {
-      await Api.deleteAccount();
+    if (deleted == true) {
       Get.offAll(() => const GetStartedScreen(), transition: Transition.fadeIn);
-    } catch (e) {
-      Get.snackbar('Delete account', e is ApiException ? e.message : 'Could not delete your account. Please try again.',
-          snackPosition: SnackPosition.BOTTOM, colorText: Colors.white, backgroundColor: Colors.black87);
     }
   }
 
@@ -453,7 +584,12 @@ class _ProfilePageState extends State<ProfilePage>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 onSelected: (value) {
-                  if (value == 'wishlist') {
+                  if (value == 'edit_profile') {
+                    () async {
+                      await Get.to(() => EditProfilePage(profile: profile));
+                      if (mounted && widget.userProfile == null) _loadOwnProfile();
+                    }();
+                  } else if (value == 'wishlist') {
                     Get.to(() =>  WishlistPage(), transition: Transition.rightToLeft);
                   } else if (value == 'my_plan') {
                     Get.to(() => const MyPlanPage(), transition: Transition.rightToLeft);
@@ -464,6 +600,22 @@ class _ProfilePageState extends State<ProfilePage>
                   }
                 },
                 itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                  const PopupMenuItem<String>(
+                    value: 'edit_profile',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+                        SizedBox(width: 12),
+                        Text(
+                          'EDIT PROFILE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const PopupMenuItem<String>(
                     value: 'my_plan',
                     child: Row(
@@ -628,13 +780,8 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                     AutoFlippingAvatar(
                       child: GestureDetector(
-                        // Own profile: tap the picture to change it.
-                        onTap: widget.isCurrentUser
-                            ? () async {
-                                await Get.to(() => EditProfilePage(profile: profile));
-                                if (mounted && widget.userProfile == null) _loadOwnProfile();
-                              }
-                            : null,
+                        // Own profile: tap the picture to open your status (Edit profile is in the menu).
+                        onTap: widget.isCurrentUser ? () => openMyStatus() : null,
                         child: UserAvatar(
                           size: _avatarSize - 30,
                           src: profile.userAvatar,

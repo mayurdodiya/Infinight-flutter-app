@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:carousel_slider/carousel_slider.dart';
@@ -8,6 +9,7 @@ import 'package:get/get.dart';
 import 'package:login/Services/api.dart';
 import 'package:login/Services/session.dart';
 import 'package:login/SocialScreens/new_post_page.dart';
+import 'package:login/SocialScreens/new_story_page.dart';
 import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:login/Utils/app_image.dart';
 import 'package:login/Utils/fit_post_image.dart';
@@ -22,6 +24,8 @@ import '../Utils/likes_bottom_sheet.dart';
 import 'profile_page.dart';
 import '../SocialScreens/user_profile_data.dart';
 import '../SocialScreens/user_story_page.dart';
+import '../Utils/seen_stories.dart';
+import '../Utils/feed_audio.dart';
 
 class SocialPage extends StatefulWidget {
   const SocialPage({super.key});
@@ -303,6 +307,26 @@ class _SocialPageState extends State<SocialPage> {
   static const int _pageSize = 10;
 
   List<Map<String, dynamic>> _posts = [];
+
+  /// Live stories grouped by person (own group first), from GET /stories.
+  List<Map<String, dynamic>> _storyGroups = [];
+
+  /// Decides the order of the not-yet-seen circles. New value on every refresh = a fresh shuffle,
+  /// and it stays fixed between rebuilds so the row doesn't jump around while the user scrolls.
+  int _shuffleSeed = math.Random().nextInt(1 << 30);
+
+  Future<void> _loadStories({bool reshuffle = false}) async {
+    try {
+      final rows = await Api.stories();
+      if (!mounted) return;
+      setState(() {
+        if (reshuffle) _shuffleSeed = math.Random().nextInt(1 << 30);
+        _storyGroups = rows.map((e) => Map<String, dynamic>.from(e)).toList();
+      });
+    } catch (_) {
+      // The row simply stays as it was; stories are a nicety on top of the feed.
+    }
+  }
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _filteredPosts = [];
   final ScrollController _scrollController = ScrollController();
@@ -315,6 +339,7 @@ class _SocialPageState extends State<SocialPage> {
   @override
   void initState() {
     super.initState();
+    SeenStories.load();
     _searchController.addListener(() {
       _filterPosts(_searchController.text);
     });
@@ -338,6 +363,7 @@ class _SocialPageState extends State<SocialPage> {
       }
     });
     _loadFeed(refresh: true);
+    _loadStories();
   }
 
   Future<void> _loadFeed({bool refresh = false}) async {
@@ -350,10 +376,16 @@ class _SocialPageState extends State<SocialPage> {
     }
     try {
       final res = await Api.feed(page: 1, limit: _pageSize);
+      await SeenPosts.load();
       if (!mounted) return;
-      final rows = (res['data'] as List? ?? const [])
+      final fetched = (res['data'] as List? ?? const [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      // Fresh posts first (newest first); posts already shown are shuffled after them,
+      // so a feed that was fully seen comes back in a new order on every refresh.
+      final unseenPosts = fetched.where((p) => !SeenPosts.isSeen((p['id'] ?? '').toString())).toList();
+      final seenPosts = fetched.where((p) => SeenPosts.isSeen((p['id'] ?? '').toString())).toList()..shuffle(math.Random());
+      final rows = [...unseenPosts, ...seenPosts];
       final total = res['total'];
       setState(() {
         _posts = rows;
@@ -428,6 +460,12 @@ class _SocialPageState extends State<SocialPage> {
     );
   }
 
+  /// The "+" on Your Story: add a story (24h status), not a post.
+  Future<void> _addStory() async {
+    final added = await Get.to<bool>(() => const NewStoryPage(), transition: Transition.downToUp, duration: const Duration(milliseconds: 320));
+    if (added == true && mounted) _loadStories();
+  }
+
   Future<void> _openStory(Map<String, dynamic> post) async {
     final author = post["author"] is Map ? Map<String, dynamic>.from(post["author"] as Map) : <String, dynamic>{};
     final model = await fetchUserProfileModel(
@@ -435,22 +473,69 @@ class _SocialPageState extends State<SocialPage> {
       username: post["username"]?.toString(),
     );
     if (model == null || !mounted) return;
-    Get.to(
-      () => UserStoryPage(authorProfile: model),
-      transition: Transition.zoom,
+    // The person's live stories, oldest first (photos only for now).
+    final group = post["_group"] is Map ? Map<String, dynamic>.from(post["_group"] as Map) : <String, dynamic>{};
+    final items = <StoryItem>[];
+    for (final s in (group["stories"] as List? ?? const [])) {
+      if (s is Map && s["type"] != "video" && (s["url"] ?? '').toString().isNotEmpty) {
+        items.add(StoryItem((s["id"] ?? '').toString(), s["url"].toString()));
+      }
+    }
+    if (items.isEmpty) return;
+    // Like Instagram: start at the first story not seen yet (replay from the start when all were seen).
+    final firstUnseen = items.indexWhere((e) => !SeenStories.isStorySeen(e.id));
+    final changed = await Get.to<bool>(
+      () => UserStoryPage(authorProfile: model, storyItems: items, initialStoryIndex: firstUnseen < 0 ? 0 : firstUnseen),
+      transition: Transition.fadeIn,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
     );
+    // A story was deleted: refresh the row.
+    if (changed == true && mounted) _loadStories();
   }
 
   Widget _buildStoryView() {
+    // Rebuild when a status is viewed so that person moves to the end.
+    return ValueListenableBuilder<int>(
+      valueListenable: SeenStories.version,
+      builder: (context, _, __) => _storyRow(),
+    );
+  }
+
+  Widget _storyRow() {
     final myAvatar = (Session.user?['avatar'] ?? Session.user?['userAvatar'] ?? '').toString();
     final storiesByUser = <String, Map<String, dynamic>>{};
-    for (final post in _posts) {
-      final username = post["username"]?.toString();
-      if (username != null && username.isNotEmpty) {
-        storiesByUser.putIfAbsent(username, () => post);
+    // Each person with live stories becomes one circle. The user's own group fills "Your Story".
+    Map<String, dynamic>? myStory;
+    for (final g in _storyGroups) {
+      final u = g["user"] is Map ? Map<String, dynamic>.from(g["user"] as Map) : <String, dynamic>{};
+      final username = (u["username"] ?? '').toString();
+      if (username.isEmpty || (g["stories"] as List? ?? const []).isEmpty) continue;
+      final item = <String, dynamic>{
+        "username": username,
+        "userAvatar": u["avatar"] ?? u["userAvatar"],
+        "createdAt": g["latestAt"],
+        "author": {"id": u["id"]},
+        "_group": g,
+      };
+      if (g["isMine"] == true) {
+        myStory = item;
+      } else {
+        storiesByUser[username] = item;
       }
     }
-    final storyPosts = storiesByUser.values.toList();
+    // A person counts as seen only when ALL of their stories were viewed.
+    bool seen(Map<String, dynamic> p) {
+      final g = p["_group"] is Map ? Map<String, dynamic>.from(p["_group"] as Map) : <String, dynamic>{};
+      final ids = (g["stories"] as List? ?? const []).whereType<Map>().map((s) => (s["id"] ?? '').toString());
+      return SeenStories.allSeen(ids);
+    }
+    final mySeen = myStory != null && seen(myStory);
+    // Not-yet-viewed statuses first, viewed ones last (keeps the feed order inside each group).
+    final all = storiesByUser.values.toList();
+    // Unseen people are shuffled on each refresh (fresh feel, like Instagram); seen ones always stay last.
+    final unseen = all.where((p) => !seen(p)).toList()..shuffle(math.Random(_shuffleSeed));
+    final storyPosts = [...unseen, ...all.where(seen)];
 
     return Container(
       height: 110,
@@ -466,35 +551,68 @@ class _SocialPageState extends State<SocialPage> {
                 children: [
                   Stack(
                     children: [
-                      Container(
-                        width: 65,
-                        height: 65,
-                        padding: const EdgeInsets.all(1),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white.withOpacity(0.2), width: 1),
-                        ),
-                        child: UserAvatar(
-                          size: 61,
-                          src: myAvatar,
-                          name: (Session.user?['name'] ?? Session.user?['username'] ?? '').toString(),
-                        ),
+                      // Tap the circle: view my status (when I have one), otherwise add one.
+                      TapScale(
+                        onTap: () => myStory != null ? _openStory(myStory) : _addStory(),
+                        child: myStory != null
+                            ? Container(
+                                padding: const EdgeInsets.all(2.5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: mySeen
+                                        ? [Colors.white.withOpacity(0.35), Colors.white.withOpacity(0.35)]
+                                        : const [Color(0xFFf9ce34), Color(0xFFee2a7b), Color(0xFF6228d7)],
+                                    begin: Alignment.topRight,
+                                    end: Alignment.bottomLeft,
+                                  ),
+                                ),
+                                child: Container(
+                                  width: 60,
+                                  height: 60,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black),
+                                  child: UserAvatar(
+                                    size: 56,
+                                    src: myAvatar,
+                                    name: (Session.user?['name'] ?? Session.user?['username'] ?? '').toString(),
+                                  ),
+                                ),
+                              )
+                            : Container(
+                                width: 65,
+                                height: 65,
+                                padding: const EdgeInsets.all(1),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white.withOpacity(0.2), width: 1),
+                                ),
+                                child: UserAvatar(
+                                  size: 61,
+                                  src: myAvatar,
+                                  name: (Session.user?['name'] ?? Session.user?['username'] ?? '').toString(),
+                                ),
+                              ),
                       ),
+                      // The + always adds a new status/post.
                       Positioned(
                         bottom: 0,
                         right: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: const BoxDecoration(
-                            color: Colors.black,
-                            shape: BoxShape.circle,
-                          ),
+                        child: TapScale(
+                          onTap: _addStory,
                           child: Container(
+                            padding: const EdgeInsets.all(2),
                             decoration: const BoxDecoration(
-                              color: Color(0xFF0095F6),
+                              color: Colors.black,
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.add, color: Colors.white, size: 16),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF0095F6),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.add, color: Colors.white, size: 16),
+                            ),
                           ),
                         ),
                       ),
@@ -508,6 +626,7 @@ class _SocialPageState extends State<SocialPage> {
           }
 
           final post = storyPosts[index - 1];
+          final isSeen = seen(post);
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
             child: TapScale(
@@ -516,14 +635,16 @@ class _SocialPageState extends State<SocialPage> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(2.5),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
-                        colors: [
-                          Color(0xFFf9ce34),
-                          Color(0xFFee2a7b),
-                          Color(0xFF6228d7),
-                        ],
+                        colors: isSeen
+                            ? [Colors.white.withOpacity(0.35), Colors.white.withOpacity(0.35)]
+                            : const [
+                                Color(0xFFf9ce34),
+                                Color(0xFFee2a7b),
+                                Color(0xFF6228d7),
+                              ],
                         begin: Alignment.topRight,
                         end: Alignment.bottomLeft,
                       ),
@@ -548,7 +669,7 @@ class _SocialPageState extends State<SocialPage> {
                     width: 70,
                     child: Text(
                       post["username"]?.toString() ?? '',
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      style: TextStyle(color: isSeen ? Colors.white60 : Colors.white, fontSize: 11),
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                     ),
@@ -603,8 +724,15 @@ class _SocialPageState extends State<SocialPage> {
                 ),
               )
             : null,
-        body: CustomScrollView(
+        body: RefreshIndicator(
+          color: Colors.white,
+          backgroundColor: Colors.black87,
+          onRefresh: () async {
+            await Future.wait([_loadFeed(refresh: true), _loadStories(reshuffle: true)]);
+          },
+          child: CustomScrollView(
           controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverAppBar(
               backgroundColor: Colors.transparent,
@@ -738,6 +866,7 @@ class _SocialPageState extends State<SocialPage> {
                           postId: post["id"]?.toString(),
                           authorId: author["id"]?.toString(),
                           initialLiked: post["likedByMe"] == true,
+                          initialSaved: post["wishlisted"] == true,
                           username: post["username"]?.toString() ?? '',
                           userType: post["userType"]?.toString() ?? '',
                           userAvatar: post["userAvatar"]?.toString() ?? '',
@@ -756,6 +885,7 @@ class _SocialPageState extends State<SocialPage> {
                 ),
               ),
           ],
+          ),
         ),
       ),
     );
@@ -781,11 +911,21 @@ class PostWidget extends StatefulWidget {
   final String? authorId;
   final bool initialLiked;
 
+  /// Bookmark state from the server, and a callback fired after the bookmark change has been saved.
+  final bool initialSaved;
+  final VoidCallback? onSaveChanged;
+
+  /// Fired after the owner deletes this post (the card hides itself too).
+  final VoidCallback? onDeleted;
+
   const PostWidget({
     Key? key,
     this.postId,
     this.authorId,
     this.initialLiked = false,
+    this.initialSaved = false,
+    this.onSaveChanged,
+    this.onDeleted,
     required this.index,
     required this.username,
     required this.userType,
@@ -808,10 +948,20 @@ class _PostWidgetState extends State<PostWidget> {
   int currentIndex = 0;
   bool isLiked = false;
   bool isSaved = false;
+  bool _deleted = false;
+  String? _captionEdited; // set after the owner edits the caption
   bool isMuted = true;
   late int likesCount;
   late String commentsLabel;
-  bool _likeBusy = false;
+
+  // Like syncing: the UI flips instantly; one loop sends the user's LATEST choice to the server.
+  bool _likeSyncing = false;
+  bool _confirmedLiked = false;
+  int _confirmedCount = 0;
+
+  // Bookmark syncing (same idea as likes): the icon flips instantly, the latest choice is sent to the server.
+  bool _saveSyncing = false;
+  bool _confirmedSaved = false;
 
   bool get _live => widget.postId != null && widget.postId!.isNotEmpty;
 
@@ -820,7 +970,12 @@ class _PostWidgetState extends State<PostWidget> {
     super.initState();
     likesCount = widget.initialLikes;
     isLiked = widget.initialLiked;
+    isSaved = widget.initialSaved;
+    if (widget.postId != null) SeenPosts.mark(widget.postId!); // shown to the user = seen
+    _confirmedSaved = isSaved;
     commentsLabel = widget.comments;
+    _confirmedLiked = isLiked;
+    _confirmedCount = likesCount;
   }
 
   void _openAuthorProfile() {
@@ -856,19 +1011,64 @@ class _PostWidgetState extends State<PostWidget> {
     }
   }
 
-  void toggleSave() {
+  Future<void> _editPost() async {
+    final id = widget.postId;
+    if (id == null || id.isEmpty) return;
+    final updated = await editPostCaption(id, _captionEdited ?? widget.caption);
+    if (updated != null && mounted) setState(() => _captionEdited = updated);
+  }
+
+  Future<void> _deletePost() async {
+    final id = widget.postId;
+    if (id == null || id.isEmpty) return;
+    if (await confirmAndDeletePost(id)) {
+      if (mounted) setState(() => _deleted = true);
+      widget.onDeleted?.call();
+    }
+  }
+
+  Future<void> toggleSave() async {
     setState(() {
       isSaved = !isSaved;
     });
+    if (!_live) return;
+    if (_saveSyncing) return; // the running loop will send the newest choice
+    _saveSyncing = true;
+    try {
+      for (var i = 0; i < 6 && mounted; i++) {
+        final want = isSaved;
+        final res = await Api.toggleWishlist('post', widget.postId!, saved: want);
+        final server = res['wishlisted'] is bool ? res['wishlisted'] as bool : want;
+        _confirmedSaved = server;
+        if (!mounted) return;
+        if (isSaved == server) break;
+      }
+      if (isSaved) {
+        Get.snackbar(
+          'Saved',
+          'Find it in Profile › menu › Wishlist › Posts',
+          snackPosition: SnackPosition.BOTTOM,
+          duration: const Duration(seconds: 2),
+          backgroundColor: Colors.black87,
+          colorText: Colors.white,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+        );
+      }
+      widget.onSaveChanged?.call();
+    } catch (e) {
+      if (mounted) {
+        setState(() => isSaved = _confirmedSaved);
+        showApiError(e);
+      }
+    } finally {
+      _saveSyncing = false;
+    }
   }
 
   Future<void> toggleLike() async {
-    if (_likeBusy) return;
-    final previousLiked = isLiked;
-    final previousCount = likesCount;
     setState(() {
       if (isLiked) {
-        likesCount--;
+        likesCount = likesCount > 0 ? likesCount - 1 : 0;
         isLiked = false;
       } else {
         likesCount++;
@@ -876,23 +1076,36 @@ class _PostWidgetState extends State<PostWidget> {
       }
     });
     if (!_live) return;
-    _likeBusy = true;
+    if (_likeSyncing) return; // the running loop below will send the newest choice
+    _likeSyncing = true;
     try {
-      final res = await Api.toggleLike(widget.postId!);
-      _likeBusy = false;
-      if (!mounted) return;
-      setState(() {
-        if (res['liked'] is bool) isLiked = res['liked'] as bool;
-        if (res['likesCount'] is num) likesCount = (res['likesCount'] as num).toInt();
-      });
+      // Sends the state the user wants (not a blind toggle); if they tap again while a request
+      // is in flight, the UI differs from what the server confirmed and we send again.
+      for (var i = 0; i < 6 && mounted; i++) {
+        final want = isLiked;
+        final res = await Api.toggleLike(widget.postId!, like: want);
+        final serverLiked = res['liked'] is bool ? res['liked'] as bool : want;
+        final serverCount = res['likesCount'] is num ? (res['likesCount'] as num).toInt() : null;
+        _confirmedLiked = serverLiked;
+        if (serverCount != null) _confirmedCount = serverCount;
+        if (!mounted) return;
+        if (isLiked == serverLiked) {
+          setState(() {
+            if (serverCount != null) likesCount = serverCount;
+          });
+          break;
+        }
+      }
     } catch (e) {
-      _likeBusy = false;
-      if (!mounted) return;
-      setState(() {
-        isLiked = previousLiked;
-        likesCount = previousCount;
-      });
-      showApiError(e);
+      if (mounted) {
+        setState(() {
+          isLiked = _confirmedLiked;
+          likesCount = _confirmedCount;
+        });
+        showApiError(e);
+      }
+    } finally {
+      _likeSyncing = false;
     }
   }
 
@@ -907,6 +1120,7 @@ class _PostWidgetState extends State<PostWidget> {
 
   @override
   Widget build(BuildContext context) {
+    if (_deleted) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 0),
       child: Container(
@@ -987,6 +1201,40 @@ class _PostWidgetState extends State<PostWidget> {
                                   ),
                                 ),
                               ),
+                              // Owner-only menu: delete my post.
+                              if (_live && isMyPost(authorId: widget.authorId, username: widget.username))
+                                PopupMenuButton<String>(
+                                  tooltip: 'Post options',
+                                  padding: EdgeInsets.zero,
+                                  color: const Color(0xFF1E1E1E),
+                                  icon: const Icon(Icons.more_horiz, color: Colors.white, size: 22),
+                                  onSelected: (v) {
+                                    if (v == 'edit') _editPost();
+                                    if (v == 'delete') _deletePost();
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem<String>(
+                                      value: 'edit',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+                                          SizedBox(width: 10),
+                                          Text('Edit post', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                    PopupMenuItem<String>(
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.delete_outline_rounded, color: Color(0xFFE53935), size: 20),
+                                          SizedBox(width: 10),
+                                          Text('Delete post', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                             ],
                           )
                         ],
@@ -1017,11 +1265,14 @@ class _PostWidgetState extends State<PostWidget> {
                         final mediaIndex = entry.key;
                         final media = entry.value;
                         if (media["type"] == "video") {
-                          return FeedVideoPlayer(
-                            key: ValueKey(media["url"]),
-                            videoUrl: media["url"],
-                            autoPlay: currentIndex == mediaIndex,
-                            isMuted: isMuted,
+                          return AnimatedBuilder(
+                            animation: FeedAudio.changes,
+                            builder: (context, _) => FeedVideoPlayer(
+                              key: ValueKey(media["url"]),
+                              videoUrl: media["url"],
+                              autoPlay: currentIndex == mediaIndex,
+                              isMuted: FeedAudio.effectiveMuted,
+                            ),
                           );
                         } else {
                           return SizedBox(
@@ -1031,6 +1282,9 @@ class _PostWidgetState extends State<PostWidget> {
                         }
                       }).toList(),
                     ),
+                    // Speaker button on the video that is showing (tap to mute / unmute).
+                    if (currentIndex < widget.mediaList.length && widget.mediaList[currentIndex]["type"] == "video")
+                      const Positioned(right: 8, bottom: 6, child: MuteButton()),
                     if (widget.mediaList.length > 1)
                       Positioned(
                         bottom: 12.0,
@@ -1082,15 +1336,19 @@ class _PostWidgetState extends State<PostWidget> {
                             children: [
                               Row(
                                 children: [
+                                  // Generous, always-hit tap area (the icon alone is only 20px).
                                   GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
                                     onTap: toggleLike,
-                                    child: Icon(
-                                      isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-                                      color: isLiked ? Colors.red : Colors.white, 
-                                      size: 20,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                      child: Icon(
+                                        isLiked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                                        color: isLiked ? Colors.red : Colors.white,
+                                        size: 20,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
                                   GestureDetector(
                                     onTap: () {
                                       showModalBottomSheet(
@@ -1152,11 +1410,15 @@ class _PostWidgetState extends State<PostWidget> {
                               ),
                               const Spacer(),
                               GestureDetector(
+                                behavior: HitTestBehavior.opaque,
                                 onTap: toggleSave,
-                                child: Icon(
-                                  isSaved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark, 
-                                  color: Colors.white, 
-                                  size: 18,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    isSaved ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1174,7 +1436,7 @@ class _PostWidgetState extends State<PostWidget> {
                                 ),
                                 const TextSpan(text: " "),
                                 TextSpan(
-                                  text: widget.caption,
+                                  text: _captionEdited ?? widget.caption,
                                   style: const TextStyle(
                                     color: Colors.white54,
                                     fontSize: 13,

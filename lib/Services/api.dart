@@ -174,8 +174,10 @@ class Api {
   /// `{venues: [...], events: [...]}`
   static Future<Json> wishlist({String? type}) => _c.get('/wishlist', query: {'type': type});
 
-  /// type = 'venue' | 'event'. Returns `{wishlisted: bool}`.
-  static Future<Json> toggleWishlist(String type, String id) => _c.post('/wishlist/toggle', body: {'type': type, 'id': id});
+  /// type = 'venue' | 'event' | 'post'. Returns `{wishlisted: bool}`.
+  /// With [saved] the server sets that exact state (safe for double taps); without it the call flips it as before.
+  static Future<Json> toggleWishlist(String type, String id, {bool? saved}) =>
+      _c.post('/wishlist/toggle', body: {'type': type, 'id': id, if (saved != null) 'wishlisted': saved});
 
   // --------------------------------------------------------- notifications
   /// Envelope with `data` list and `unreadCount`.
@@ -201,8 +203,25 @@ class Api {
 
   static Future<Json> deletePost(String postId) => _c.delete('/social-feed/$postId');
 
+  /// Edits the caption of one of your own posts. Returns the updated post.
+  static Future<Json> updatePost(String postId, {required String description}) async =>
+      _obj(await _c.put('/social-feed/$postId', body: {'description': description}));
+
+  // ---------------------------------------------------------------- stories (24h status)
+  /// Everyone's live stories grouped by person (own group first): `[{user, stories:[{id,url,type,createdAt}], latestAt, isMine}]`.
+  static Future<List<Json>> stories() async => _list(await _c.get('/stories'));
+
+  /// Adds a story from an already uploaded file (see [uploadMedia]).
+  static Future<Json> createStory(String url, {String type = 'image', String caption = ''}) async =>
+      _obj(await _c.post('/stories', body: {'url': url, 'type': type, 'caption': caption}));
+
+  static Future<Json> deleteStory(String id) => _c.delete('/stories/$id');
+
   /// Returns `{liked: bool, likesCount: int}`.
-  static Future<Json> toggleLike(String postId) => _c.post('/social-feed/$postId/like');
+  /// With [like] the server sets that exact state (safe for double taps / stale screens);
+  /// without it the call is a plain toggle.
+  static Future<Json> toggleLike(String postId, {bool? like}) =>
+      _c.post('/social-feed/$postId/like', body: like == null ? null : {'liked': like});
   static Future<List<Json>> likes(String postId) async => _list(await _c.get('/social-feed/$postId/likes'));
 
   static Future<Json> addComment(String postId, String text, {String? parentId}) async =>

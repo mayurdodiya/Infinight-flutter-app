@@ -37,6 +37,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late TextEditingController _jobRoleController;
   late TextEditingController _jobDesignationController;
   late TextEditingController _annualIncomeController;
+  late TextEditingController _locationController;
 
   List<String> _availableInterests = ["Techno", "House", "Bollywood", "Cocktails"];
   final Set<String> _selectedInterests = {};
@@ -55,6 +56,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _jobRoleController = TextEditingController(text: "");
     _jobDesignationController = TextEditingController(text: "");
     _annualIncomeController = TextEditingController(text: "");
+    _locationController = TextEditingController(text: "");
     if (Session.user != null) _fillFrom(Session.user!);
     _loadRemote();
   }
@@ -88,6 +90,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _jobRoleController.text = g('jobRole');
     _jobDesignationController.text = g('designation');
     _annualIncomeController.text = g('annualIncome');
+    _locationController.text = g('location');
     final interests = u['interests'];
     if (interests is List) {
       _selectedInterests
@@ -131,6 +134,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _jobRoleController.dispose();
     _jobDesignationController.dispose();
     _annualIncomeController.dispose();
+    _locationController.dispose();
     super.dispose();
   }
 
@@ -213,6 +217,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         'jobRole': _jobRoleController.text.trim(),
         'designation': _jobDesignationController.text.trim(),
         'annualIncome': _annualIncomeController.text.trim(),
+        'location': _locationController.text.trim(), // empty = hidden on Home
         'interests': _selectedInterests.toList(),
       };
       if (_pickedImage != null) {
@@ -453,6 +458,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             }
                             return null;
                           },
+                        ),
+                        _buildTextField(
+                          "Location (optional)",
+                          _locationController,
+                          inputFormatters: [LengthLimitingTextInputFormatter(60)],
                         ),
                         const SizedBox(height: 2),
                         _buildInterestsSection(),

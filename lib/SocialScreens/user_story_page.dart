@@ -12,17 +12,31 @@ import 'package:login/Utils/pinch_zoom.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:login/Utils/comment_bottom_sheet.dart';
 import 'package:login/HomeScreens/profile_page.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
+import 'package:login/Utils/seen_stories.dart';
+import 'package:login/Utils/feed_audio.dart';
+
+/// One real status item: the photo of a post (the id lets the owner delete it).
+class StoryItem {
+  final String id;
+  final String url;
+  const StoryItem(this.id, this.url);
+}
 
 class UserStoryPage extends StatefulWidget {
   final UserProfileModel authorProfile;
   final HighlightModel? highlight;
   final int initialStoryIndex;
 
+  /// The person's recent posts shown as their status. When given they replace the highlight/avatar fallback.
+  final List<StoryItem>? storyItems;
+
   const UserStoryPage({
     super.key,
     required this.authorProfile,
     this.highlight,
     this.initialStoryIndex = 0,
+    this.storyItems,
   });
 
   @override
@@ -33,7 +47,12 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
   late AnimationController _animController;
   late int _currentIndex;
   late List<String> _stories;
+  List<StoryItem>? _items; // parallel to _stories when real posts are shown
   bool _isPaused = false;
+
+  // Drag-down-to-close (the card follows the finger, like Instagram).
+  double _dragY = 0;
+  bool _dragging = false;
   bool _isLiked = false;
   final TextEditingController _msgController = TextEditingController();
   final List<String> _flyingEmojis = [];
@@ -44,8 +63,11 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
   void initState() {
     super.initState();
 
-    if (widget.highlight != null && widget.highlight!.storyImages.isNotEmpty) {
-      _stories = widget.highlight!.storyImages;
+    if (widget.storyItems != null && widget.storyItems!.isNotEmpty) {
+      _items = List<StoryItem>.of(widget.storyItems!);
+      _stories = _items!.map((e) => e.url).toList();
+    } else if (widget.highlight != null && widget.highlight!.storyImages.isNotEmpty) {
+      _stories = List<String>.of(widget.highlight!.storyImages);
     } else {
       final combined = <String>[];
       for (final h in widget.authorProfile.highlights) {
@@ -72,10 +94,77 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
     });
 
     _animController.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _precacheNext();
+      // Silence the feed videos underneath while this viewer is open (after the frame: never notify during build).
+      if (mounted && !_feedSilenced) {
+        _feedSilenced = true;
+        FeedAudio.suppress.value++;
+      }
+    });
+    _markCurrentSeen();
   }
+
+  bool _feedSilenced = false;
+
+  /// Each story counts as viewed the moment it is shown.
+  void _markCurrentSeen() {
+    final items = _items;
+    if (items != null && _currentIndex >= 0 && _currentIndex < items.length) {
+      SeenStories.markStorySeen(items[_currentIndex].id);
+    }
+  }
+
+  /// Loads the next photo in the background so switching items is instant (no flash).
+  void _precacheNext() {
+    if (!mounted) return;
+    for (final i in [_currentIndex + 1, _currentIndex - 1]) {
+      if (i >= 0 && i < _stories.length) {
+        precacheImage(appImageProvider(_stories[i]), context).catchError((_) {});
+      }
+    }
+  }
+
+  bool get _canDelete =>
+      _items != null && isMyPost(authorId: widget.authorProfile.userId, username: widget.authorProfile.username);
+
+  /// Owner deletes the status item on screen (= that post).
+  Future<void> _deleteCurrent() async {
+    if (_items == null || _currentIndex >= _items!.length) return;
+    final item = _items![_currentIndex];
+    _animController.stop();
+    final ok = await confirmAndDeleteStory(item.id);
+    if (!mounted) return;
+    if (!ok) {
+      _animController.forward();
+      return;
+    }
+    setState(() {
+      _items!.removeAt(_currentIndex);
+      _stories.removeAt(_currentIndex);
+      if (_currentIndex >= _stories.length) _currentIndex = _stories.length - 1;
+    });
+    if (_stories.isEmpty) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    _deletedAny = true;
+    _animController.reset();
+    _animController.forward();
+    _precacheNext();
+    _markCurrentSeen();
+  }
+
+  bool _deletedAny = false;
 
   @override
   void dispose() {
+    if (_feedSilenced) {
+      // Give the feed its sound back, but only once this page is fully gone (not mid-teardown).
+      Future.microtask(() {
+        if (FeedAudio.suppress.value > 0) FeedAudio.suppress.value--;
+      });
+    }
     _animController.dispose();
     _msgController.dispose();
     super.dispose();
@@ -88,8 +177,10 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
       });
       _animController.reset();
       _animController.forward();
+      _precacheNext();
+      _markCurrentSeen();
     } else {
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(_deletedAny);
     }
   }
 
@@ -100,6 +191,8 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
       });
       _animController.reset();
       _animController.forward();
+      _precacheNext();
+      _markCurrentSeen();
     } else {
       _animController.reset();
       _animController.forward();
@@ -164,19 +257,50 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
+        onVerticalDragStart: (_) {
+          _dragging = true;
+          _animController.stop();
+        },
+        onVerticalDragUpdate: (d) {
+          setState(() => _dragY = (_dragY + d.delta.dy).clamp(0.0, 600.0));
+        },
         onVerticalDragEnd: (details) {
-          if (details.primaryVelocity != null && details.primaryVelocity! > 200) {
-            Navigator.of(context).pop();
+          final fast = (details.primaryVelocity ?? 0) > 700;
+          if (_dragY > 120 || fast) {
+            Navigator.of(context).pop(_deletedAny);
+            return;
           }
+          // Not far enough: glide back and carry on playing.
+          setState(() {
+            _dragging = false;
+            _dragY = 0;
+          });
+          if (!_isPaused) _animController.forward();
+        },
+        onVerticalDragCancel: () {
+          setState(() {
+            _dragging = false;
+            _dragY = 0;
+          });
+          if (!_isPaused) _animController.forward();
         },
         onLongPressStart: (_) => _pauseStory(),
         onLongPressEnd: (_) => _resumeStory(),
-        child: Stack(
+        child: AnimatedContainer(
+          duration: _dragging ? Duration.zero : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          transformAlignment: Alignment.center,
+          transform: Matrix4.translationValues(0, _dragY, 0)..scale(1.0 - (_dragY / 1800).clamp(0.0, 0.3)),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(_dragY > 4 ? 22 : 0),
+            child: Stack(
           fit: StackFit.expand,
           children: [
             // 1. Story Media Background
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 350),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
               child: PinchZoom(
                 key: ValueKey<String>(currentImage),
                 onZoomStart: _pauseStory,
@@ -339,19 +463,54 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
                             ),
                           ),
                           const Spacer(),
-                          TapScale(
-                            onTap: () {
-                              Share.share(
-                                "Check out @${widget.authorProfile.username}'s story on Login VIP Network!",
-                              );
-                            },
-                            child: const Padding(
-                              padding: EdgeInsets.all(8.0),
-                              child: Icon(Icons.more_vert_rounded, color: Colors.white, size: 22),
+                          if (_canDelete)
+                            PopupMenuButton<String>(
+                              tooltip: 'Status options',
+                              color: const Color(0xFF1E1E1E),
+                              icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 22),
+                              onOpened: () => _animController.stop(),
+                              onCanceled: () => _animController.forward(),
+                              onSelected: (v) {
+                                if (v == 'delete') {
+                                  _deleteCurrent();
+                                } else {
+                                  _animController.forward();
+                                  Share.share("Check out @${widget.authorProfile.username}'s story on Login VIP Network!");
+                                }
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem<String>(
+                                  value: 'share',
+                                  child: Row(children: [
+                                    Icon(Icons.ios_share_rounded, color: Colors.white, size: 20),
+                                    SizedBox(width: 10),
+                                    Text('Share', style: TextStyle(color: Colors.white)),
+                                  ]),
+                                ),
+                                PopupMenuItem<String>(
+                                  value: 'delete',
+                                  child: Row(children: [
+                                    Icon(Icons.delete_outline_rounded, color: Color(0xFFE53935), size: 20),
+                                    SizedBox(width: 10),
+                                    Text('Delete status', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600)),
+                                  ]),
+                                ),
+                              ],
+                            )
+                          else
+                            TapScale(
+                              onTap: () {
+                                Share.share(
+                                  "Check out @${widget.authorProfile.username}'s story on Login VIP Network!",
+                                );
+                              },
+                              child: const Padding(
+                                padding: EdgeInsets.all(8.0),
+                                child: Icon(Icons.more_vert_rounded, color: Colors.white, size: 22),
+                              ),
                             ),
-                          ),
                           TapScale(
-                            onTap: () => Navigator.of(context).pop(),
+                            onTap: () => Navigator.of(context).pop(_deletedAny),
                             child: const Padding(
                               padding: EdgeInsets.all(8.0),
                               child: Icon(Icons.close_rounded, color: Colors.white, size: 26),
@@ -537,6 +696,8 @@ class _UserStoryPageState extends State<UserStoryPage> with SingleTickerProvider
                 ),
               ),
           ],
+            ),
+          ),
         ),
       ),
     );

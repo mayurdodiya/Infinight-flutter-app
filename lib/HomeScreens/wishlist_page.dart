@@ -7,11 +7,13 @@ import 'package:login/VenueScreens/venue_data_page.dart';
 import 'event_data_page.dart';
 import '../Services/api.dart';
 import '../Utils/app_image.dart';
+import 'social_page.dart' show PostWidget, formatSocialCount;
 
 /// Loads the wishlist from the backend and shares it with both tabs.
 class _WishlistController extends GetxController {
   final events = <Map<String, dynamic>>[].obs;
   final venues = <Map<String, dynamic>>[].obs;
+  final posts = <Map<String, dynamic>>[].obs;
   final isLoading = true.obs;
   final hasError = false.obs;
 
@@ -33,6 +35,7 @@ class _WishlistController extends GetxController {
           : <Map<String, dynamic>>[];
       events.assignAll(conv(m['events']));
       venues.assignAll(conv(m['venues']));
+      posts.assignAll(conv(m['posts']));
     } catch (e) {
       hasError.value = true;
     } finally {
@@ -199,6 +202,38 @@ class WishlistPage extends StatelessWidget {
                       )),
                     ),
                   ),
+                  const SizedBox(width: 15),
+                  TapScale(
+                    onTap: () {
+                      tabIndex.value = 2;
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      decoration: tabIndex.value == 2 ? BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Color(0xffF9F9F9),
+                            Color(0xff7A7B7F),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ) : BoxDecoration(
+                        color: Colors.white.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.2),
+                          width: 1,
+                        ),
+                      ),
+                      child: Center(child: Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 8, right: 15, left: 15),
+                        child: Text("POSTS", style: TextStyle(color: tabIndex.value == 2 ? Colors.black : const Color(0xffB3B3B3), fontSize: 12, fontWeight: tabIndex.value == 2 ? FontWeight.bold : null),),
+                      )),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -208,7 +243,11 @@ class WishlistPage extends StatelessWidget {
             child: Obx(() {
               return AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
-                child: tabIndex.value == 0 ? _EventsTabView(wl) : _VenueTabView(wl),
+                child: tabIndex.value == 0
+                    ? _EventsTabView(wl)
+                    : tabIndex.value == 1
+                        ? _VenueTabView(wl)
+                        : _PostsTabView(wl),
               );
             }),
           ),
@@ -306,6 +345,68 @@ class _EventsTabView extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            );
+          },
+        );
+      }),
+    );
+  }
+}
+
+/// Posts the user bookmarked. Each one is the same card used in the Social feed (like, comment, share, unsave).
+class _PostsTabView extends StatelessWidget {
+  final _WishlistController c;
+  const _PostsTabView(this.c);
+
+  static int _n(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return KeyedSubtree(
+      key: const ValueKey('wl-posts'),
+      child: _stateView(c, 'No saved posts yet', () {
+        final items = c.posts.toList();
+        if (items.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 32),
+              child: Text(
+                "No saved posts yet.\nTap the bookmark on any post to save it here.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xffB3B3B3), fontSize: 16),
+              ),
+            ),
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 40),
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final post = items[index];
+            final author = post['author'] is Map ? Map<String, dynamic>.from(post['author'] as Map) : <String, dynamic>{};
+            final media = (post['mediaList'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 25),
+              child: PostWidget(
+                key: ValueKey(_str(post['id'], 'saved_$index')),
+                index: index,
+                postId: _str(post['id']),
+                authorId: _str(author['id']),
+                initialLiked: post['likedByMe'] == true,
+                initialSaved: true,
+                // When the user un-bookmarks a card here, refresh so it leaves the list.
+                onSaveChanged: () => c.load(silent: true),
+                username: _str(post['username']),
+                userType: _str(post['userType']),
+                userAvatar: _str(post['userAvatar']),
+                captionHighlight: _str(post['captionHighlight']),
+                caption: _str(post['caption']),
+                mediaList: media,
+                initialLikes: _n(post['likes']),
+                comments: formatSocialCount(_n(post['comments'])),
+                views: formatSocialCount(_n(post['views'])),
+                timeAgo: _str(post['timeAgo'], 'Just now'),
               ),
             );
           },

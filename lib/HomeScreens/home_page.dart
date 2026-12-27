@@ -1,5 +1,6 @@
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
+import 'package:login/SocialScreens/social_helpers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -389,7 +390,7 @@ class _HomePageState extends State<HomePage>
       child: Row(
         children: [
           TapScale(
-            onTap: () => _goToTab(4, const ProfilePage()),
+            onTap: () => openMyStatus(), // my status (add one when I have none)
             child: Container(
               padding: const EdgeInsets.all(2),
               decoration: const BoxDecoration(
@@ -416,19 +417,30 @@ class _HomePageState extends State<HomePage>
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: const [
-                    Icon(Icons.location_on, color: AppTheme.gold, size: 13),
-                    SizedBox(width: 3),
-                    Text(
-                      'Bengaluru, India',
-                      style: TextStyle(
-                          color: AppTheme.textSecondary, fontSize: 12),
-                    ),
-                    Icon(Icons.keyboard_arrow_down_rounded,
-                        color: AppTheme.textSecondary, size: 16),
-                  ],
+                // Only shown when the user has added a location in Edit Profile (no default for anyone).
+                ValueListenableBuilder<int>(
+                  valueListenable: Session.changes,
+                  builder: (context, _, __) {
+                    final loc = dstr(Session.user?['location']).trim();
+                    if (loc.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.location_on, color: AppTheme.gold, size: 13),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              loc,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -1293,7 +1305,7 @@ class _HomePageState extends State<HomePage>
   }
 
   // ------------------------------------------------------------------
-  // 7 · Near You
+  // 7 · Don't miss (admin-curated "Near you" list)
   // ------------------------------------------------------------------
   Widget _nearYouSection() {
     if (_near.isEmpty) return _loadingBlock();
@@ -1301,9 +1313,9 @@ class _HomePageState extends State<HomePage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionHeader(
-          lead: 'Near',
-          accent: 'you',
-          actionLabel: 'View map',
+          lead: "Don't",
+          accent: 'miss',
+          actionLabel: 'See all',
           onAction: () => _goToTab(1, const ExplorePage()),
         ),
         const SizedBox(height: 14),
@@ -1590,12 +1602,8 @@ class _HomePageState extends State<HomePage>
           lead: 'Popular social',
           accent: 'feeds',
           actionLabel: 'See all',
-          onAction: () async {
-            controller.pauseVideo();
-            await Get.to(() => const SocialPage(),
-                transition: Transition.fadeIn);
-            if (mounted) controller.initializePlayer();
-          },
+          // Switch to the Social tab (index 3) so the bottom menu stays visible, like the other "See all" links.
+          onAction: () => _goToTab(3, const SocialPage()),
         ),
         const SizedBox(height: 14),
         ..._posts.asMap().entries.map((entry) {
@@ -1613,6 +1621,7 @@ class _HomePageState extends State<HomePage>
               postId: dstr(post['id']),
               authorId: dstr(author['id']),
               initialLiked: post['likedByMe'] == true,
+              initialSaved: post['wishlisted'] == true,
               username: dstr(post['username']),
               userType: dstr(post['userType']),
               userAvatar: dstr(post['userAvatar']),

@@ -17,6 +17,7 @@ import 'package:login/Utils/fit_post_image.dart';
 import 'package:login/Utils/user_avatar.dart';
 import 'package:login/Utils/pinch_zoom.dart';
 import 'package:login/Utils/motion.dart';
+import 'package:login/Utils/feed_audio.dart';
 import 'package:share_plus/share_plus.dart';
 
 class UserPostsFeedPage extends StatefulWidget {
@@ -39,6 +40,9 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
 
   /// postId -> {likedByMe, likes, comments} fetched from the backend.
   Map<String, Map<String, dynamic>> _live = {};
+
+  /// Posts the user deleted from this screen (hidden right away).
+  final Set<String> _removed = {};
 
   Future<void> _loadLiveState() async {
     try {
@@ -182,8 +186,14 @@ class _UserPostsFeedPageState extends State<UserPostsFeedPage> {
           itemCount: widget.authorProfile.posts.length,
           itemBuilder: (context, index) {
             final post = widget.authorProfile.posts[index];
+            if (_removed.contains(post.id)) return const SizedBox.shrink();
             return SinglePostFeedCard(
               key: _itemKeys[index],
+              onDeleted: () {
+                setState(() => _removed.add(post.id));
+                // Nothing left to show: go back to the profile.
+                if (_removed.length >= widget.authorProfile.posts.length) Navigator.of(context).pop(true);
+              },
               post: post,
               authorProfile: widget.authorProfile,
               postIndex: index,
@@ -206,9 +216,13 @@ class SinglePostFeedCard extends StatefulWidget {
   /// Latest backend state for this post (likedByMe / likes / comments), when known.
   final Map<String, dynamic>? live;
 
+  /// Fired after the owner deletes this post.
+  final VoidCallback? onDeleted;
+
   const SinglePostFeedCard({
     super.key,
     this.live,
+    this.onDeleted,
     required this.post,
     required this.authorProfile,
     required this.postIndex,
@@ -223,11 +237,18 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
   int _currentCarouselIndex = 0;
   bool _isLiked = false;
   bool _isSaved = false;
+  bool _saveSyncing = false;
+  bool _confirmedSaved = false;
+  String? _captionEdited; // set after the owner edits the caption
   bool _isMuted = true;
   bool _showHeartAnimation = false;
   late int _likesCount;
   late String _commentsLabel;
-  bool _likeBusy = false;
+
+  // Like syncing: the UI flips instantly; one loop sends the user's LATEST choice to the server.
+  bool _likeSyncing = false;
+  bool _confirmedLiked = false;
+  int _confirmedCount = 0;
 
   static final RegExp _objectId = RegExp(r'^[a-f0-9]{24}$');
   bool get _isLive => _objectId.hasMatch(widget.post.id);
@@ -237,61 +258,102 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
     super.initState();
     _likesCount = widget.post.likes;
     _commentsLabel = widget.post.comments;
+    _isLiked = widget.post.likedByMe;
     _applyLive(widget.live);
+    _confirmedLiked = _isLiked;
+    _confirmedCount = _likesCount;
+    _confirmedSaved = _isSaved;
   }
 
   @override
   void didUpdateWidget(covariant SinglePostFeedCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.live, widget.live) && !_likeBusy) {
+    if (!identical(oldWidget.live, widget.live) && !_likeSyncing) {
       _applyLive(widget.live);
+      _confirmedLiked = _isLiked;
+      _confirmedCount = _likesCount;
+      _confirmedSaved = _isSaved;
     }
   }
 
   void _applyLive(Map<String, dynamic>? live) {
     if (live == null) return;
     if (live['likedByMe'] is bool) _isLiked = live['likedByMe'] as bool;
+    if (live['wishlisted'] is bool && !_saveSyncing) _isSaved = live['wishlisted'] as bool;
     final likes = live['likes'];
     if (likes is num) _likesCount = likes.toInt();
     final comments = live['comments'];
     if (comments is num) _commentsLabel = _formatLikes(comments.toInt());
   }
 
-  Future<void> _syncLike(bool wantLiked) async {
-    if (!_isLive || _likeBusy) return;
-    final previousLiked = !wantLiked;
-    final previousCount = wantLiked ? _likesCount - 1 : _likesCount + 1;
-    _likeBusy = true;
+  /// Sends the state the user wants (not a blind toggle). If they tap again while a request is
+  /// in flight, the loop notices the UI differs from what the server confirmed and sends again.
+  Future<void> _syncLike() async {
+    if (!_isLive || _likeSyncing) return;
+    _likeSyncing = true;
     try {
-      final res = await Api.toggleLike(widget.post.id);
-      _likeBusy = false;
-      if (!mounted) return;
-      setState(() {
-        if (res['liked'] is bool) _isLiked = res['liked'] as bool;
-        if (res['likesCount'] is num) _likesCount = (res['likesCount'] as num).toInt();
-      });
+      for (var i = 0; i < 6 && mounted; i++) {
+        final want = _isLiked;
+        final res = await Api.toggleLike(widget.post.id, like: want);
+        final serverLiked = res['liked'] is bool ? res['liked'] as bool : want;
+        final serverCount = res['likesCount'] is num ? (res['likesCount'] as num).toInt() : null;
+        _confirmedLiked = serverLiked;
+        if (serverCount != null) _confirmedCount = serverCount;
+        if (!mounted) return;
+        if (_isLiked == serverLiked) {
+          setState(() {
+            if (serverCount != null) _likesCount = serverCount;
+          });
+          break;
+        }
+      }
     } catch (e) {
-      _likeBusy = false;
-      if (!mounted) return;
-      setState(() {
-        _isLiked = previousLiked;
-        _likesCount = previousCount;
-      });
-      showApiError(e);
+      if (mounted) {
+        setState(() {
+          _isLiked = _confirmedLiked;
+          _likesCount = _confirmedCount;
+        });
+        showApiError(e);
+      }
+    } finally {
+      _likeSyncing = false;
+    }
+  }
+
+  /// Bookmark: flips instantly and saves the user's latest choice on the server (only for real posts).
+  Future<void> _toggleSave() async {
+    setState(() => _isSaved = !_isSaved);
+    if (!_isLive || _saveSyncing) return;
+    _saveSyncing = true;
+    try {
+      for (var i = 0; i < 6 && mounted; i++) {
+        final want = _isSaved;
+        final res = await Api.toggleWishlist('post', widget.post.id, saved: want);
+        final server = res['wishlisted'] is bool ? res['wishlisted'] as bool : want;
+        _confirmedSaved = server;
+        if (!mounted) return;
+        if (_isSaved == server) break;
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaved = _confirmedSaved);
+        showApiError(e);
+      }
+    } finally {
+      _saveSyncing = false;
     }
   }
 
   void _toggleLike() {
-    if (_likeBusy) return;
     setState(() {
       _isLiked = !_isLiked;
       if (_isLiked) {
         _likesCount++;
       } else {
-        _likesCount--;
+        _likesCount = _likesCount > 0 ? _likesCount - 1 : 0;
       }
     });
-    _syncLike(_isLiked);
+    _syncLike();
   }
 
   void _openComments() {
@@ -314,14 +376,13 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
   }
 
   void _triggerDoubleTapLike() {
-    if (_likeBusy) return;
     if (!_isLiked) {
       setState(() {
         _isLiked = true;
         _likesCount++;
         _showHeartAnimation = true;
       });
-      _syncLike(true);
+      _syncLike();
     } else {
       setState(() {
         _showHeartAnimation = true;
@@ -429,6 +490,43 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                         ],
                       ),
                     ),
+                    if (_isLive && isMyPost(authorId: widget.authorProfile.userId, username: widget.authorProfile.username))
+                      PopupMenuButton<String>(
+                        tooltip: 'Post options',
+                        padding: EdgeInsets.zero,
+                        color: const Color(0xFF1E1E1E),
+                        icon: const Icon(Icons.more_horiz, color: Colors.white, size: 22),
+                        onSelected: (v) async {
+                          if (v == 'edit') {
+                            final updated = await editPostCaption(widget.post.id, _captionEdited ?? widget.post.caption);
+                            if (updated != null && mounted) setState(() => _captionEdited = updated);
+                          } else if (v == 'delete' && await confirmAndDeletePost(widget.post.id)) {
+                            widget.onDeleted?.call();
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem<String>(
+                            value: 'edit',
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+                                SizedBox(width: 10),
+                                Text('Edit post', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                Icon(Icons.delete_outline_rounded, color: Color(0xFFE53935), size: 20),
+                                SizedBox(width: 10),
+                                Text('Delete post', style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     // Container(
                     //   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     //   decoration: BoxDecoration(
@@ -477,11 +575,14 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                           if (isVideo) {
                             return Container(
                               color: Colors.black,
-                              child: FeedVideoPlayer(
-                                videoUrl: media["url"],
-                                autoPlay: _currentCarouselIndex == entry.key,
-                                isMuted: _isMuted,
-                                isInteractive: true,
+                              child: AnimatedBuilder(
+                                animation: FeedAudio.changes,
+                                builder: (context, _) => FeedVideoPlayer(
+                                  videoUrl: media["url"],
+                                  autoPlay: _currentCarouselIndex == entry.key,
+                                  isMuted: FeedAudio.effectiveMuted,
+                                  isInteractive: true,
+                                ),
                               ),
                             );
                           } else {
@@ -494,6 +595,12 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                           }
                         }).toList(),
                       ),
+
+                      // Speaker button on the video that is showing (tap to mute / unmute).
+                      if (_currentCarouselIndex < widget.post.mediaList.length &&
+                          (widget.post.mediaList[_currentCarouselIndex]["type"] == "video" ||
+                              widget.post.mediaList[_currentCarouselIndex]["url"].toString().endsWith(".mp4")))
+                        const Positioned(right: 8, bottom: 6, child: MuteButton()),
 
                       // Carousel Indicators
                       if (widget.post.mediaList.length > 1)
@@ -545,13 +652,17 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                   children: [
                     TapScale(
                       onTap: _toggleLike,
-                      child: Icon(
-                        _isLiked ? Icons.favorite : Icons.favorite_border_rounded,
-                        color: _isLiked ? Colors.red : Colors.white,
-                        size: 26,
+                      // Padding enlarges the tap target (the icon alone is 26px) without moving the rest of the row.
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          _isLiked ? Icons.favorite : Icons.favorite_border_rounded,
+                          color: _isLiked ? Colors.red : Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 10),
                     TapScale(
                       onTap: _openComments,
                       child: SvgPicture.asset("assets/feed/comment.svg",width: Get.width/18,height: Get.width/18,fit: BoxFit.cover,color: Colors.white,),
@@ -569,15 +680,14 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                     ),
                     const Spacer(),
                     TapScale(
-                      onTap: () {
-                        setState(() {
-                          _isSaved = !_isSaved;
-                        });
-                      },
-                      child: Icon(
-                        _isSaved ? Icons.bookmark : Icons.bookmark_border_rounded,
-                        color: _isSaved ? const Color(0xFFBE9D4F) : Colors.white,
-                        size: 26,
+                      onTap: _toggleSave,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          _isSaved ? Icons.bookmark : Icons.bookmark_border_rounded,
+                          color: _isSaved ? const Color(0xFFBE9D4F) : Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
                   ],
@@ -637,7 +747,7 @@ class _SinglePostFeedCardState extends State<SinglePostFeedCard> {
                           ),
                         ),
                       TextSpan(
-                        text: widget.post.caption,
+                        text: _captionEdited ?? widget.post.caption,
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.9),
                           fontSize: 13,

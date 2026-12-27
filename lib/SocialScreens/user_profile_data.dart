@@ -83,6 +83,9 @@ class PostGridItem {
   final bool isCarousel;
   final String? videoThumbnail;
 
+  /// Whether the signed-in user has already liked this post (from the profile payload).
+  final bool likedByMe;
+
   PostGridItem({
     required this.id,
     required this.mediaList,
@@ -94,6 +97,7 @@ class PostGridItem {
     this.isVideo = false,
     this.isCarousel = false,
     this.videoThumbnail,
+    this.likedByMe = false,
   });
 
   bool get hasVideo =>
@@ -1476,6 +1480,7 @@ PostGridItem postGridItemFromJson(Map<String, dynamic> j) {
     isVideo: j['isVideo'] == true,
     isCarousel: j['isCarousel'] == true,
     videoThumbnail: j['videoThumbnail'] as String?,
+    likedByMe: j['likedByMe'] == true,
   );
 }
 

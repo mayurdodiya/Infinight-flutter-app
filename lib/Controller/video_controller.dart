@@ -14,6 +14,12 @@ class VideoController extends GetxController {
 
   Timer? _watchdogTimer;
 
+  // Home re-starts the player from several places (first load, coming back from a venue, tab
+  // changes). Overlapping runs used to dispose each other's controller, which threw "used after
+  // being disposed" and made the catch-block load the fallback clip into the Club Pass card.
+  Future<void>? _initFuture;
+  bool _closed = false;
+
   @override
   void onInit() {
     super.onInit();
@@ -38,7 +44,14 @@ class VideoController extends GetxController {
     });
   }
 
-  Future<void> initializePlayer() async {
+  /// Safe to call from anywhere: if a start-up is already running, callers share it instead of
+  /// starting a second one that would dispose the first one's controller.
+  Future<void> initializePlayer() {
+    if (_closed) return Future.value();
+    return _initFuture ??= _initializePlayerImpl().whenComplete(() => _initFuture = null);
+  }
+
+  Future<void> _initializePlayerImpl() async {
     try {
       isInitialized.value = false;
       hasError.value = false;
@@ -63,6 +76,8 @@ class VideoController extends GetxController {
       isInitialized.value = true;
       isPlaying.value = true;
     } catch (e) {
+      // The page went away while we were starting: nothing to recover, and no fallback clip.
+      if (_closed) return;
       debugPrint("Error initializing home video (assets/home/video1.mp4): $e");
       // Attempt fallback to another video asset if available
       try {
@@ -180,6 +195,7 @@ class VideoController extends GetxController {
 
   @override
   void onClose() {
+    _closed = true;
     _watchdogTimer?.cancel();
     videoController?.removeListener(_videoListener);
     videoController?.dispose();
